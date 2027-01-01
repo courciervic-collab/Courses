@@ -24,10 +24,18 @@ async function preparer(fichier) {
   return c;
 }
 const script = src => new Promise((ok, ko) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => ko({ code: 'pas_de_lecteur' }); document.head.append(s); });
+/** Les photos d'iPhone (HEIC) et les très grandes photos deviennent des JPEG raisonnables. */
+async function enJpeg(f) {
+  try {
+    const i = await createImageBitmap(f), e = Math.min(1, 2600 / Math.max(i.width, i.height)), c = document.createElement('canvas');
+    c.width = i.width * e; c.height = i.height * e; c.getContext('2d').drawImage(i, 0, 0, c.width, c.height);
+    return await new Promise(ok => c.toBlob(b => ok(b || f), 'image/jpeg', 0.9));
+  } catch { return f; }
+}
 export async function lireTicket(fichiers, appris, avance) {
   if (await lecteur() === 'claude') {
     avance('Claude lit ton ticket…');
-    return sample.json(consigneTicket(), { images: [...fichiers], cache: false });
+    return sample.json(consigneTicket(), { images: await Promise.all([...fichiers].map(enJpeg)), cache: false });
   }
   avance('Préparation de la lecture…');
   if (!window.Tesseract) await script('ocr/tesseract.min.js');

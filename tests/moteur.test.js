@@ -98,3 +98,17 @@ test('un plat gardé qui contient un allergène ajouté ensuite est remplacé', 
   const r = M.proposer(ctx, profil({ allergenes: ['lait'] }), s, {}, 1);
   assert.ok(r.repas.every(x => x.plat && !PLATS[x.plat].allergenes.includes('lait')));
 });
+test('période : du jour des courses au même jour suivant, avec courses avancées', () => {
+  const sam = 5; // 2027-01-02 est un samedi
+  assert.equal(M.prochainJour('2027-01-01', sam), '2027-01-02');
+  assert.equal(M.prochainJour('2027-01-02', sam), '2027-01-02');
+  assert.deepEqual(M.finsPossibles('2027-01-02', sam), ['2027-01-09']);
+  assert.equal(M.finsPossibles('2027-01-08', sam)[0], '2027-01-16'); // vendredi : jusqu'au samedi de la semaine d'après
+  assert.equal(M.finsPossibles('2027-01-03', sam)[0], '2027-01-09');
+});
+test('courses avancées : les repas pas encore mangés restent en réserve', () => {
+  const s = semaine({ midi: Array(7).fill('absent') }); s.repas.forEach(r => (r.plat = 'pates_thon')); s.courses = {};
+  const stock = { thon: { q: 112 * 7 } };
+  assert.equal(M.cloturer(ctx, s, stock, '2027-01-10').thon.q, 112);
+  assert.equal(M.cloturer(ctx, s, stock, '2027-01-11').thon, undefined);
+});

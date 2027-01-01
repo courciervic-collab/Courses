@@ -39,6 +39,15 @@ export function convient(pr, p) {
 }
 export const candidats = pr => Object.values(PLATS).filter(p => convient(pr, p));
 
+/* ---------- Période entre deux courses ---------- */
+/** Prochain jour de courses habituel (0 = lundi), à partir de d inclus. */
+export const prochainJour = (d, jour) => plusJours(d, (jour - jourSemaine(d) + 7) % 7);
+/** Fins possibles (jour des courses suivantes) pour des courses faites à cette date. La première est la plus naturelle. */
+export function finsPossibles(debut, jour) {
+  const a = prochainJour(plusJours(debut, 1), jour), b = plusJours(a, 7), n = ecart(debut, a);
+  return n >= 7 ? [a] : n >= 3 ? [a, b] : [b, a];
+}
+
 /* ---------- Semaine ---------- */
 /** jours : [{date, n, matin, midi, soir}] où chaque moment vaut 'maison', 'emporter' ou 'absent'. */
 export function creerRepas(jours, double = true) {
@@ -273,11 +282,11 @@ export function rangerCourses(stock, lignes, dates, sem) {
   }
   return s;
 }
-/** Fin de semaine : retire ce qui a été mangé, jette le périmé, garde le congelé. */
+/** Fin de semaine : retire ce qui a été mangé avant les nouvelles courses, jette le périmé, garde le congelé. */
 export function cloturer(ctx, sem, stock, nouveauDebut, appetit = 1) {
   const s = structuredClone(stock);
   const geles = sem.courses ? new Set(conseils(ctx, sem, stock, appetit).geler.map(g => g.id)) : new Set();
-  const b = besoins(sem.repas.filter(r => !r.saute), sem.jours, appetit);
+  const b = besoins(sem.repas.filter(r => !r.saute && sem.jours[r.slots[0].d].date < nouveauDebut), sem.jours, appetit);
   for (const i in s) {
     s[i].q = Math.round((s[i].q - (b[i] || 0)) * 10) / 10;
     if (geles.has(i)) { s[i].congele = true; delete s[i].dlc; }

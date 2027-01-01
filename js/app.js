@@ -18,7 +18,7 @@ const pers = n => `${n} personne${n > 1 ? 's' : ''}`;
 
 /* ---------- État ---------- */
 const nouveauFoyer = nom => ({ nom, pret: false, personnes: 1, budget: 50, appetit: 1, magasin: { enseigne: 'Intermarché', ville: '' }, appareils: ['plaques'], allergenes: [], exclus: [], aimes: [], favoris: [], bannis: [],
-  vege: false, double: true, petitdej: false, habitudes: J.map(() => ({ matin: 'maison', midi: 'maison', soir: 'maison' })), stock: {}, prep: null, sem: null, recents: [], historique: [] });
+  vege: false, double: true, petitdej: false, jourCourses: 5, habitudes: J.map(() => ({ matin: 'maison', midi: 'maison', soir: 'maison' })), stock: {}, prep: null, sem: null, recents: [], historique: [] });
 const neuf = () => ({ v: 1, maj: 0, actif: 'f1', foyers: { f1: nouveauFoyer('Chez moi') }, perso: {}, prix: {}, appris: {} });
 let E = S.lire() || neuf();
 let onglet = ['semaine', 'courses', 'plats', 'profil'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'semaine';
@@ -40,21 +40,34 @@ const puces = (act, obj, actifs, cls = '') => `<div class="puces">${Object.entri
 const pas = (act, v, n, nom) => `<span class="pas"><button data-a="${act}" data-v="${v}" data-n="-1" aria-label="Moins, ${h(nom)}">−</button><b>${n}</b><button data-a="${act}" data-v="${v}" data-n="1" aria-label="Plus, ${h(nom)}">+</button></span>`;
 
 /* ---------- Semaine ---------- */
-function nouvellePrep(debut) {
-  const f = F();
-  f.prep = { debut, budget: f.budget, jours: Array.from({ length: 7 }, (_, d) => { const date = M.plusJours(debut, d), ha = f.habitudes[M.jourSemaine(date)]; return { date, n: ha.n || f.personnes, matin: f.petitdej ? ha.matin : 'absent', midi: ha.midi, soir: ha.soir }; }) };
+const jourCourses = f => f.jourCourses ?? 5;
+/** Prépare la grille des repas, des courses choisies jusqu'aux suivantes. Garde les choix déjà faits pour les mêmes dates. */
+function nouvellePrep(debut, fin = M.finsPossibles(debut, jourCourses(F()))[0], garder = true) {
+  const f = F(), deja = Object.fromEntries((garder && f.prep?.jours || []).map(j => [j.date, j]));
+  f.prep = { debut, budget: f.prep?.budget ?? f.budget, jours: Array.from({ length: M.ecart(debut, fin) }, (_, d) => {
+    const date = M.plusJours(debut, d), ha = f.habitudes[M.jourSemaine(date)];
+    return deja[date] || { date, n: ha.n || f.personnes, matin: f.petitdej ? ha.matin : 'absent', midi: ha.midi, soir: ha.soir };
+  }) };
 }
-function vuePrep() {
-  const f = F(), p = f.prep, mom = f.petitdej ? ['matin', 'midi', 'soir'] : ['midi', 'soir'];
-  const nb = p.jours.reduce((s, j) => s + mom.filter(t => j[t] !== 'absent' && j.n > 0).length, 0);
-  return `<header class="tete"><h1>Quand manges-tu chez toi ?</h1><p>${h(f.nom)} · ${h(magasin(f))}</p></header>
-  <section><div class="deux"><label class="ch" style="margin:0">Budget de la semaine<input id="budget" type="number" inputmode="decimal" min="1" data-c="budget" value="${p.budget}"></label>
-  <label class="ch" style="margin:0">Jour des courses<input id="debut" type="date" data-c="debut" value="${p.debut}"></label></div>
-  <div class="puces">${[40, 50, 60, 80, 100, 150].map(b => `<button class="p" data-a="budget" data-v="${b}" aria-pressed="${p.budget == b}">${b} €</button>`).join('')}</div>
-  <p class="aide" style="margin-top:14px">Touche un repas pour changer : chez toi, à emporter (préparé à l’avance) ou pas là. Tes choix sont retenus pour la semaine suivante.</p>
+const finPrep = p => M.plusJours(p.debut, p.jours.length);
+function vueJours() {
+  const f = F(), p = f.prep, mom = f.petitdej ? ['matin', 'midi', 'soir'] : ['midi', 'soir'], fin = finPrep(p), auj = M.aujourdhui(), hab = M.prochainJour(auj, jourCourses(f));
+  const nb = p.jours.reduce((s, j) => s + mom.filter(t => j[t] !== 'absent' && j.n > 0).length, 0), fins = [...new Set([...M.finsPossibles(p.debut, jourCourses(f)), fin])].sort();
+  const date = (d, a, actif) => `<button class="p" data-a="${a}" data-v="${d}" aria-pressed="${d === actif}">${d === auj ? 'Aujourd’hui' : maj1(dateCourte(d))}</button>`;
+  return `<div class="puces">${[...new Set([auj, hab])].map(d => date(d, 'debut', p.debut)).join('')}</div>
+  <p style="margin-top:16px;font-weight:600">${fins.length > 1 ? 'Courses suivantes' : `Courses suivantes : ${dateCourte(fin)}`}</p>${fins.length > 1 ? `<div class="puces" style="margin-top:6px">${fins.map(d => date(d, 'fin', fin)).join('')}</div>` : ''}
+  <p class="aide" style="margin-top:6px">${p.jours.length} jours à prévoir, jusqu’à ${nomJour(M.plusJours(fin, -1))} soir inclus. Les repas du ${dateCourte(fin)} viendront des courses suivantes.</p>
+  <h2 style="margin-top:26px">Tes repas</h2><p class="aide" style="margin-top:6px">Touche un repas pour changer : chez toi, à emporter (préparé à l’avance) ou pas là. Tes choix sont retenus pour la fois suivante.</p>
   ${p.jours.map((j, d) => `<div class="jour"><div class="rang"><h3>${maj1(dateCourte(j.date))}</h3>${pas('pers', d, j.n, 'personnes ' + nomJour(j.date))}</div><div class="etats">${mom.map(t => `<button class="etat ${j[t]}" data-a="etat" data-v="${d}" data-t="${t}">${TM[t]}<b>${ETATS[j[t]]}</b></button>`).join('')}</div></div>`).join('')}
   <div class="pile" style="padding:18px 0"><button class="b plein" data-a="proposer" ${nb ? '' : 'disabled'}>${ui.occupe === 'menus' ? 'Je compose tes menus…' : `Proposer ${nb} repas`}</button>
-  ${f.sem ? '<button class="b clair plein" data-a="annulePrep">Annuler</button>' : ''}</div></section>`;
+  ${f.sem ? '<button class="b clair plein" data-a="annulePrep">Annuler</button>' : ''}</div>`;
+}
+function vuePrep() {
+  const f = F(), p = f.prep;
+  return `<header class="tete"><h1>Tes prochaines courses</h1><p>${h(f.nom)} · ${h(magasin(f))}</p></header>
+  <section><div class="deux"><label class="ch" style="margin:0">Budget (€)<input id="budget" type="number" inputmode="decimal" min="1" data-c="budget" value="${p.budget}"></label>
+  <label class="ch" style="margin:0">Date des courses<input id="debut" type="date" data-c="debut" min="${M.aujourdhui()}" value="${p.debut}"></label></div>
+  <div id="jours">${vueJours()}</div></section>`;
 }
 function tete(f, s, pa) {
   const t = s.courses ? s.courses.paye ?? s.courses.total : pa.total, part = Math.min(100, t / s.budget * 100);
@@ -64,7 +77,9 @@ function tete(f, s, pa) {
 function vueSemaine() {
   const f = F();
   if (!f.pret) return vueAccueil();
-  if (!f.sem && !f.prep) nouvellePrep(M.aujourdhui());
+  if (!f.sem && !f.prep) nouvellePrep(M.prochainJour(M.aujourdhui(), jourCourses(f)));
+  // Une préparation laissée de côté, ou créée avant le jour de courses habituel, repart de la bonne date.
+  if (f.prep && (f.prep.debut < M.aujourdhui() || (f.jourCourses === undefined && !f.sem))) { f.jourCourses ??= 5; nouvellePrep(M.prochainJour(M.aujourdhui(), f.jourCourses)); }
   if (f.prep) return vuePrep();
   const s = f.sem, c = ctx(), pa = M.panier(c, s, f.stock, f.appetit), auj = M.aujourdhui(), co = s.courses ? M.conseils(c, s, f.stock, f.appetit) : null;
   const plats = s.repas.filter(r => r.plat && r.type !== 'matin'), moy = Math.round(plats.reduce((a, r) => a + M.nutrition(c, PLATS[r.plat], f.appetit).prot, 0) / (plats.length || 1));
@@ -86,7 +101,7 @@ function vueSemaine() {
       o += `<button class="repas ${r.saute ? 'saute' : ''}" data-a="voir" data-v="${r.id}">${assiette(p)}<span><span class="m">${TM[x.t]}${second ? '' : ` · ${cu?.min ?? '?'} min`} · ${n.prot} g prot. · ${eur(n.cout)}/pers.${r.verrou ? ' · gardé' : ''}</span><h3>${h(p.nom)}</h3>${note ? `<span class="note">${note}</span>` : ''}${M.convient({ ...f, bannis: [] }, p) ? '' : '<span class="note" style="display:block">Ne convient plus à tes réglages</span>'}${dg && !second ? `<span class="note" style="display:block">Sors du congélateur la veille : ${h(dg.map(i => M.produit(c, i).nom.toLowerCase()).join(', '))}</span>` : ''}</span></button>`;
     }
   });
-  o += `<div class="pile" style="padding:20px 0">${s.courses ? '<button class="b plein" data-a="suivante">Préparer la semaine suivante</button>' : '<button class="b plein" data-a="onglet" data-v="courses">Voir la liste de courses</button>'}</div></section>`;
+  o += `<div class="pile" style="padding:20px 0">${s.courses ? '<button class="b plein" data-a="suivante">Préparer les prochaines courses</button>' : '<button class="b plein" data-a="onglet" data-v="courses">Voir la liste de courses</button>'}</div></section>`;
   return o;
 }
 function vueAccueil() {
@@ -211,9 +226,9 @@ function formProfil() {
   const f = F();
   return `<section><h2>Ton foyer</h2><label class="ch">Nom de ce foyer<input id="nom" data-c="nom" value="${h(f.nom)}" maxlength="30"></label>
   <div class="rang" style="margin-top:14px"><b>Nombre de personnes</b>${pas('personnes', '', f.personnes, 'personnes')}</div>
-  <label class="ch">Budget habituel par semaine (€)<input id="bud" type="number" inputmode="decimal" min="1" data-c="budgetBase" value="${f.budget}"></label><p class="aide">Modifiable chaque semaine, comme le nombre de personnes de chaque jour.</p>
   <label class="ch">Taille des portions<select id="app" data-c="appetit">${[[0.8, 'Petites'], [1, 'Normales'], [1.25, 'Grosses']].map(([v, n]) => `<option value="${v}" ${f.appetit == v ? 'selected' : ''}>${n}</option>`).join('')}</select></label></section>
   <section><h2>Ton magasin</h2><label class="ch">Enseigne<select id="ens" data-c="enseigne">${ENSEIGNES.map(x => `<option ${x === f.magasin.enseigne ? 'selected' : ''}>${x}</option>`).join('')}</select></label><label class="ch">Ville ou adresse<input id="ville" data-c="ville" value="${h(f.magasin.ville)}" placeholder="Pour distinguer tes magasins" maxlength="60"></label><p class="aide" style="margin-top:6px">Chaque magasin garde ses propres prix, appris avec tes tickets.</p></section>
+  <section><h2>Ton jour de courses</h2>${puces('jourCourses', Object.fromEntries(J.map((j, i) => [i, maj1(j)])), [String(jourCourses(f))])}<p class="aide" style="margin-top:8px">Les menus vont de ce jour au même jour de la semaine suivante. Tu peux avancer ou décaler à chaque fois.</p></section>
   <section><h2>Tes appareils</h2>${puces('appareil', APPAREILS, f.appareils)}</section>
   <section><h2>Allergènes à exclure</h2>${puces('allergene', ALLERGENES, f.allergenes, 'non')}<p class="aide" style="margin-top:8px">Les recettes sont filtrées d’après la composition habituelle des produits. En cas d’allergie, l’étiquette fait foi.</p></section>
   <section><h2>Ce que tu aimes le plus</h2>${puces('aime', PROTEINES, f.aimes)}</section>
@@ -228,7 +243,7 @@ function vueProfil() {
   <section><h2>Changer de foyer</h2><p class="aide">Par exemple chez toi et chez tes parents : chacun a ses menus, ses appareils et ses allergènes.</p><div class="puces">${ids.map(i => `<button class="p" data-a="foyer" data-v="${i}" aria-pressed="${i === E.actif}">${h(E.foyers[i].nom)}</button>`).join('')}<button class="p" data-a="ajoutFoyer">+ Ajouter</button></div></section>
   ${formProfil()}
   <section><h2>Mes produits</h2><p class="aide">Choisis la version que tu achètes, comme une crème à 4 %, et ses vraies valeurs.</p><label class="ch">Produit<select id="prod" data-c="produit"><option value="">Choisir…</option>${Object.keys(ING).map(i => M.produit(ctx(), i)).sort((a, b) => a.nom.localeCompare(b.nom)).map(x => `<option value="${x.id}">${h(x.nom)}</option>`).join('')}</select></label></section>
-  ${f.historique.length ? `<section><h2>Semaines passées</h2><ul class="ing">${f.historique.slice(0, 8).map(x => `<li><span>Semaine du ${new Date(x.debut + 'T12:00').toLocaleDateString('fr-FR')}</span><b>${eur(x.paye ?? x.total)}${x.paye ? '' : ' estimés'}</b></li>`).join('')}</ul></section>` : ''}
+  ${f.historique.length ? `<section><h2>Courses passées</h2><ul class="ing">${f.historique.slice(0, 8).map(x => `<li><span>Courses du ${new Date(x.debut + 'T12:00').toLocaleDateString('fr-FR')}</span><b>${eur(x.paye ?? x.total)}${x.paye ? '' : ' estimés'}</b></li>`).join('')}</ul></section>` : ''}
   <section><details><summary>Sauvegarde</summary><p class="aide">Copie ce texte pour garder tes réglages ou les mettre sur un autre téléphone.</p><div class="pile"><button class="b clair plein" data-a="exporter">Copier ma sauvegarde</button><form data-f="importer" class="pile"><textarea name="t" rows="3" aria-label="Sauvegarde à restaurer" placeholder="Colle une sauvegarde ici"></textarea><button class="b clair plein">Restaurer</button></form></div></details>
   ${ids.length > 1 ? `<button class="lien" data-a="supprFoyer">Supprimer « ${h(f.nom)} »</button>` : ''}</section>`;
 }
@@ -270,12 +285,19 @@ const copier = (t, ok) => navigator.clipboard.writeText(t).then(() => toast(ok),
 
 const ACTIONS = {
   onglet: d => { onglet = d.v; history.replaceState(null, '', '#' + d.v); dessine(); scrollTo(0, 0); }, ferme,
-  budget: d => { F().prep.budget = +d.v; sauve(); },
+  debut: d => { nouvellePrep(d.v); sauve(); }, fin: d => { nouvellePrep(F().prep.debut, d.v); sauve(); },
+  jourCourses: d => { const f = F(); f.jourCourses = +d.v; if (f.prep) nouvellePrep(f.sem ? f.prep.debut : M.prochainJour(M.aujourdhui(), +d.v)); sauve(); },
   pers: d => { const j = F().prep.jours[+d.v]; j.n = Math.max(0, Math.min(12, j.n + +d.n)); sauve(); },
   etat: d => { const j = F().prep.jours[+d.v], o = ['maison', 'emporter', 'absent']; j[d.t] = o[(o.indexOf(j[d.t]) + 1) % 3]; if (d.t !== 'midi' && j[d.t] === 'emporter') j[d.t] = 'absent'; sauve(); },
   proposer: () => {
     const f = F(), p = f.prep;
     f.budget = p.budget;
+    if (f.sem?.courses) { // la période précédente se termine : on garde les restes
+      const s = f.sem;
+      f.stock = M.cloturer(ctx(), s, f.stock, p.debut, f.appetit);
+      f.recents = [...new Set(s.repas.filter(r => r.plat).map(r => PLATS[r.plat].base))];
+      f.historique = [{ debut: s.debut, budget: s.budget, total: s.courses.total, paye: s.courses.paye }, ...f.historique].slice(0, 30);
+    }
     for (const j of p.jours) f.habitudes[M.jourSemaine(j.date)] = { matin: f.petitdej ? j.matin : 'maison', midi: j.midi, soir: j.soir, ...(j.n !== f.personnes && { n: j.n }) };
     composer({ debut: p.debut, budget: p.budget, jours: p.jours, repas: M.creerRepas(p.jours, f.double), manque: {}, coche: {} });
   },
@@ -302,11 +324,8 @@ const ACTIONS = {
   dates: () => demandeDates(Object.keys(F().stock).filter(i => !F().stock[i].congele).map(id => ({ id })), true),
   defaire: () => { const f = F(); f.stock = f.sem.courses.avant; f.sem.repas = f.sem.courses.repasAvant; delete f.sem.courses; sauve(); scrollTo(0, 0); },
   suivante: () => {
-    const f = F(), s = f.sem, fin = M.plusJours(s.debut, 7), auj = M.aujourdhui(), deb = fin >= auj ? fin : auj;
-    f.stock = M.cloturer(ctx(), s, f.stock, deb, f.appetit);
-    f.recents = [...new Set(s.repas.filter(r => r.plat).map(r => PLATS[r.plat].base))];
-    f.historique = [{ debut: s.debut, budget: s.budget, total: s.courses.total, paye: s.courses.paye }, ...f.historique].slice(0, 30);
-    f.sem = null; nouvellePrep(deb); sauve(); scrollTo(0, 0);
+    const f = F(), fin = M.plusJours(f.sem.debut, f.sem.jours.length), auj = M.aujourdhui();
+    f.prep = null; nouvellePrep(fin >= auj ? fin : auj); sauve(); scrollTo(0, 0);
   },
   filtre: d => { ui.filtre = d.v; ui.combien = 25; dessine(); }, plus: () => { ui.combien += 40; dessine(); },
   personnes: d => { const f = F(); f.personnes = Math.max(1, Math.min(12, f.personnes + +d.n)); majPrep(); sauve(); },
@@ -320,15 +339,15 @@ const ACTIONS = {
   exporter: () => copier(JSON.stringify(E), 'Sauvegarde copiée.'),
 };
 /** Recalcule la grille en préparation quand le foyer change. */
-function majPrep() { const f = F(); if (f.prep && !f.sem) { const b = f.prep.budget; nouvellePrep(f.prep.debut); f.prep.budget = b; } }
+function majPrep() { const f = F(); if (f.prep && !f.sem) nouvellePrep(f.prep.debut, finPrep(f.prep), false); }
 const CHAMPS = {
-  budget: v => { if (+v > 0) { F().prep.budget = +v; sauve(false); document.querySelectorAll('[data-a=budget]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v == v)); } },
-  debut: v => { if (v) { const b = F().prep.budget; nouvellePrep(v); F().prep.budget = b; sauve(); } },
+  budget: v => { if (+v > 0) { F().prep.budget = +v; sauve(false); } },
+  debut: v => { if (v && v >= M.aujourdhui()) { nouvellePrep(v); sauve(false); $('#jours').innerHTML = vueJours(); } },
   coche: (v, e) => { const c = F().sem.coche ||= {}; e.checked ? (c[e.dataset.v] = 1) : delete c[e.dataset.v]; e.closest('.art').classList.toggle('ok', e.checked); sauve(false); },
   manque: (v, e) => { (F().sem.manque ||= {})[e.dataset.v] = e.checked; sauve(); },
   stock: (v, e) => { const s = F().stock, i = e.dataset.v; if (+v > 0) s[i].q = +v; else delete s[i]; sauve(); },
   photo: (v, e) => photo(e.files), ligneTicket: (v, e) => { e.closest('.tick').querySelector('.coche').checked = !!v; },
-  nom: v => { F().nom = v.trim() || 'Mon foyer'; sauve(false); }, budgetBase: v => { if (+v > 0) { const f = F(); f.budget = +v; if (f.prep && !f.sem) f.prep.budget = +v; sauve(false); } },
+  nom: v => { F().nom = v.trim() || 'Mon foyer'; sauve(false); },
   appetit: v => { F().appetit = +v; sauve(false); }, enseigne: v => { F().magasin.enseigne = v; sauve(false); }, ville: v => { F().magasin.ville = v.trim(); sauve(false); },
   exclure: v => { if (v) { F().exclus.push(v); sauve(); } }, vege: (v, e) => { F().vege = e.checked; sauve(false); }, double: (v, e) => { F().double = e.checked; sauve(false); },
   petitdej: (v, e) => { F().petitdej = e.checked; majPrep(); sauve(false); }, produit: (v, e) => { if (v) { ficheProduit(v); e.value = ''; } },

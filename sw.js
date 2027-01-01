@@ -1,5 +1,5 @@
 // Réseau d'abord, copie locale sinon : l'appli s'ouvre aussi sans connexion dans le magasin.
-const C = 'courses-1', BASE = ['.', 'style.css', 'manifest.webmanifest', 'icones/192.png', ...['app', 'moteur', 'plats', 'ingredients', 'assiette', 'stockage', 'ticket'].map(f => `js/${f}.js`)];
+const C = 'courses-2', BASE = ['.', 'style.css', 'manifest.webmanifest', 'icones/192.png', ...['app', 'moteur', 'plats', 'ingredients', 'assiette', 'stockage', 'ticket'].map(f => `js/${f}.js`)];
 self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(BASE)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== C).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

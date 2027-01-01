@@ -45,3 +45,4 @@ dialog::backdrop{background:#1b1210a0}.f{padding:20px 16px 28px}.f>.rang:first-c
 #toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:#2a1512;color:#fff;padding:11px 18px;border-radius:14px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90vw;z-index:9}#toast.la{opacity:1}
 details summary{min-height:48px;display:flex;align-items:center;font-weight:700;cursor:pointer}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+input[type=date]{-webkit-appearance:none;appearance:none;display:block;text-align:left}input::-webkit-date-and-time-value{text-align:left}button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}html{-webkit-text-size-adjust:100%}
