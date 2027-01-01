@@ -1,4 +1,4 @@
-import { ING, RAYONS, ALLERGENES, PROTEINES, APPAREILS, VARIANTES } from './ingredients.js';
+import { ING, FRUITS, RAYONS, ALLERGENES, PROTEINES, APPAREILS, VARIANTES } from './ingredients.js';
 import { PLATS, cuisson } from './plats.js';
 import * as M from './moteur.js';
 import { assiette } from './assiette.js';
@@ -66,7 +66,23 @@ function construire(p, anciens = []) {
   const f = F(), ix = (p.cuisine || []).map(d => M.ecart(p.debut, d)).filter(d => d >= 0 && d < p.jours.length);
   const repas = batch(f) ? M.creerLots(p.jours, ix.length ? ix : M.joursCuisineAuto(p.jours.length)) : M.creerRepas(p.jours, f.double);
   for (const r of repas) { const v = anciens.find(a => a.verrou && a.slots[0].d === r.slots[0].d && a.slots[0].t === r.slots[0].t && a.slots.length === r.slots.length); if (v) Object.assign(r, { plat: v.plat, verrou: true }); }
-  return { debut: p.debut, budget: p.budget, jours: p.jours, cuisine: p.cuisine, repas, manque: p.manque || {}, coche: {} };
+  const s = { debut: p.debut, budget: p.budget, jours: p.jours, cuisine: p.cuisine, repas, manque: p.manque || {}, coche: {} };
+  if (f.fruits?.actif) s.fruits = p.fruits || fruitsAuto(p.jours, p.debut);
+  return s;
+}
+const fruitsAuto = (jours, debut) => { const f = F(), parJour = f.fruits?.parJour || 2; return { parJour, choix: M.choisirFruits(ctx(), f, debut, M.portionsFruits(jours, parJour)) }; };
+/** Un aliment refusé disparaît aussi des fruits prévus. */
+const sansFruitsRefuses = () => { const f = F(), s = f.sem; if (s?.fruits && !s.courses) { const ok = M.fruitsDeSaison(f, s.debut); s.fruits.choix = s.fruits.choix.filter(i => ok.includes(i)); } };
+function blocFruits(f, s, c) {
+  const on = !!s.fruits, tete = `<label class="rang" style="justify-content:flex-start;flex-wrap:nowrap;min-height:44px;cursor:pointer"><input class="coche" style="flex:none" type="checkbox" data-c="fruits" ${on ? 'checked' : ''}><h2>Fruits de saison</h2></label>`;
+  if (!on) return `<section>${tete}<p class="aide">Coche pour ajouter à ta liste des fruits de saison pour la semaine. Leur prix compte dans ton budget.</p></section>`;
+  const b = M.besoinsFruits(s), n = M.portionsFruits(s.jours, s.fruits.parJour), ids = Object.keys(b), vite = ids.filter(i => ING[i].jours < s.jours.length);
+  const detail = ids.map(i => { const x = M.produit(c, i), k = b[i] / x.pack; return `<b>${x.cond.startsWith('pièce') ? Math.ceil(k - 0.01) + ' × ' : qte(x, b[i]) + ' de '}${h(x.nom.toLowerCase())}</b>`; }).join(', ');
+  if (s.courses) return `<section><h2>Fruits de la semaine</h2><p style="margin-top:6px">${detail || 'Aucun'}</p></section>`;
+  const saison = M.fruitsDeSaison(f, s.debut);
+  return `<section>${tete}<div class="rang" style="margin-top:8px"><span>Portions par jour et par personne</span>${pas('fruitsJour', '', s.fruits.parJour, 'portions de fruits')}</div>
+  <div class="puces">${saison.map(i => `<button class="p" data-a="fruit" data-v="${i}" aria-pressed="${s.fruits.choix.includes(i)}">${h(ING[i].nom)}</button>`).join('')}</div>
+  <p style="margin-top:12px">${ids.length ? `${n} portions : ${detail}.` : 'Choisis au moins un fruit.'}${vite.length ? ` Mange d’abord : ${h(vite.map(i => ING[i].nom.toLowerCase()).join(', '))}.` : ''}</p></section>`;
 }
 const finPrep = p => M.plusJours(p.debut, p.jours.length);
 function vueJours() {
@@ -184,7 +200,7 @@ function vueCourses() {
   const f = F(), s = f.sem;
   if (!s || f.prep) return `<header class="tete"><h1>Liste de courses</h1></header><section class="pile"><p>Choisis d’abord tes menus, la liste se remplit toute seule.</p><button class="b plein" data-a="onglet" data-v="semaine">Choisir mes menus</button></section>${blocTicket(f)}${blocReserves(f)}`;
   const c = ctx(), pa = M.panier(c, s, f.stock, f.appetit), achats = pa.lignes.filter(l => !l.base), base = pa.lignes.filter(l => l.base), coche = s.coche ||= {};
-  let o = tete(f, s, pa) + '<section>';
+  let o = tete(f, s, pa) + (s.courses && !s.fruits ? '' : blocFruits(f, s, c)) + '<section>';
   if (s.courses && !achats.length) o += '<h2>Tout est acheté</h2><p class="aide">Si tu changes un plat, ce qui manque apparaîtra ici.</p>';
   else {
     o += `<div class="rang"><h2>${s.courses ? 'À racheter' : `${achats.length} articles`}</h2><button class="lien" data-a="copier">Copier la liste</button></div><p class="aide">${pa.reels ? `${pa.reels} prix sur ${pa.achats} viennent de tes tickets, les autres sont estimés.` : 'Prix estimés pour l’instant. Touche un prix pour le corriger, ou ajoute ton ticket après les courses.'}</p>`;
@@ -355,14 +371,16 @@ const ACTIONS = {
     if (batch(f) && p.touche) f.joursCuisine = p.cuisine.map(M.jourSemaine);
     composer(construire(p));
   },
-  annulePrep: () => { F().prep = null; sauve(); }, encore: () => { const s = F().sem; composer(construire(s, s.repas)); },
+  annulePrep: () => { F().prep = null; sauve(); }, encore: () => { const s = F().sem; sansFruitsRefuses(); composer(construire(s, s.repas)); },
+  fruit: d => { const s = F().sem; bascule(s.fruits.choix, d.v); sauve(); },
+  fruitsJour: d => { const f = F(), s = f.sem; s.fruits.parJour = Math.max(1, Math.min(5, s.fruits.parJour + +d.n)); f.fruits = { actif: true, parJour: s.fruits.parJour }; sauve(); },
   cuisine: d => { const p = F().prep; p.cuisine ||= []; bascule(p.cuisine, d.v); if (!p.cuisine.length) { p.cuisine = [d.v]; toast('Garde au moins un jour de cuisine.'); } p.cuisine.sort(); p.touche = true; sauve(); },
   platsCuisine: d => { F().platsCuisine = +d.v; sauve(); },
   batch: d => { F().batch = !!d.v; sauve(); }, fournee: d => fournee(d.v), lot: d => changerLot(d.v, d.b),
   lotOk: d => { const x = ui.lot[+d.v]; F().sem.repas.forEach((r, i) => { if (r.plat !== x.choix[i]) { r.plat = x.choix[i]; r.verrou = true; } }); ferme(); sauve(); toast('Préparation changée, liste mise à jour.'); },
   aimePas: d => { const p = PLATS[repasDe(d.r).plat]; feuille(`${titreF('Qu’est-ce que tu n’aimes pas ?')}<p class="aide">Je ne le proposerai plus. Tu peux revenir en arrière dans Profil.</p><div class="puces">${Object.keys(p.ing).filter(i => ING[i].cons !== 'B').map(i => `<button class="p" data-a="sansIng" data-v="${i.startsWith('tofu') ? 'tofu' : i}">${h(i.startsWith('tofu') ? 'Tofu' : M.produit(ctx(), i).nom)}</button>`).join('')}</div><button class="b clair plein" style="margin-top:18px" data-a="bannir" data-v="${d.v}" data-r="${d.r}">Seulement ce plat</button>`); },
-  sansIng: d => { const f = F(); if (!f.exclus.includes(d.v)) f.exclus.push(d.v); ferme(); sauve(); toast('Noté. Touche « Tout reproposer » pour de nouveaux menus.'); },
-  modifier: () => { const f = F(); f.prep = { debut: f.sem.debut, budget: f.sem.budget, jours: structuredClone(f.sem.jours), cuisine: f.sem.cuisine || M.joursCuisineAuto(f.sem.jours.length).map(d => f.sem.jours[d].date) }; sauve(); scrollTo(0, 0); },
+  sansIng: d => { const f = F(); if (!f.exclus.includes(d.v)) f.exclus.push(d.v); sansFruitsRefuses(); ferme(); sauve(); toast('Noté. Touche « Tout reproposer » pour de nouveaux menus.'); },
+  modifier: () => { const f = F(); f.prep = { debut: f.sem.debut, budget: f.sem.budget, jours: structuredClone(f.sem.jours), fruits: f.sem.fruits, cuisine: f.sem.cuisine || M.joursCuisineAuto(f.sem.jours.length).map(d => f.sem.jours[d].date) }; sauve(); scrollTo(0, 0); },
   voir: d => voir(d.v), voirPlat: d => voir(null, d.v), recette: d => recette(d.v), remplacer: d => remplacer(d.v),
   choisir: d => { Object.assign(repasDe(d.v), { plat: d.p, verrou: true }); ferme(); sauve(); toast('Plat changé, liste mise à jour.'); },
   verrou: d => { const r = repasDe(d.v); r.verrou = !r.verrou; sauve(); voir(d.v); }, saute: d => { const r = repasDe(d.v); r.saute = !r.saute; ferme(); sauve(); },
@@ -390,7 +408,7 @@ const ACTIONS = {
   filtre: d => { ui.filtre = d.v; ui.combien = 25; dessine(); }, plus: () => { ui.combien += 40; dessine(); },
   personnes: d => { const f = F(); f.personnes = Math.max(1, Math.min(12, f.personnes + +d.n)); majPrep(); sauve(); },
   appareil: d => { bascule(F().appareils, d.v); sauve(); }, allergene: d => { bascule(F().allergenes, d.v); sauve(); },
-  aime: d => { const f = F(); bascule(f.aimes, d.v); f.exclus = f.exclus.filter(x => x !== d.v); sauve(); }, exclu: d => { const f = F(); bascule(f.exclus, d.v); f.aimes = f.aimes.filter(x => x !== d.v); sauve(); },
+  aime: d => { const f = F(); bascule(f.aimes, d.v); f.exclus = f.exclus.filter(x => x !== d.v); sauve(); }, exclu: d => { const f = F(); bascule(f.exclus, d.v); f.aimes = f.aimes.filter(x => x !== d.v); sansFruitsRefuses(); sauve(); },
   pret: () => { F().pret = true; if (EN_LIGNE) navigator.storage?.persist?.().catch(() => {}); onglet = 'semaine'; sauve(); scrollTo(0, 0); },
   foyer: d => { E.actif = d.v; sauve(); toast(`Foyer : ${F().nom}`); },
   ajoutFoyer: () => { const id = 'f' + Date.now(); E.foyers[id] = { ...nouveauFoyer('Nouveau foyer'), magasin: { ...F().magasin } }; E.actif = id; sauve(); scrollTo(0, 0); },
@@ -401,6 +419,7 @@ const ACTIONS = {
 /** Recalcule la grille en préparation quand le foyer change. */
 function majPrep() { const f = F(); if (f.prep && !f.sem) nouvellePrep(f.prep.debut, finPrep(f.prep), false); }
 const CHAMPS = {
+  fruits: (v, e) => { const f = F(), s = f.sem; f.fruits = { parJour: 2, ...f.fruits, actif: e.checked }; if (e.checked) s.fruits = fruitsAuto(s.jours, s.debut); else delete s.fruits; sauve(); },
   budget: v => { if (+v > 0) { F().prep.budget = +v; sauve(false); } },
   debut: v => { if (v && v >= M.aujourdhui()) { nouvellePrep(v); sauve(false); $('#jours').innerHTML = vueJours(); } },
   coche: (v, e) => { const c = F().sem.coche ||= {}; e.checked ? (c[e.dataset.v] = 1) : delete c[e.dataset.v]; e.closest('.art').classList.toggle('ok', e.checked); sauve(false); },
@@ -409,7 +428,7 @@ const CHAMPS = {
   photo: (v, e) => photo(e.files), ligneTicket: (v, e) => { e.closest('.tick').querySelector('.coche').checked = !!v; },
   nom: v => { F().nom = v.trim() || 'Mon foyer'; sauve(false); },
   appetit: v => { F().appetit = +v; sauve(false); }, enseigne: v => { F().magasin.enseigne = v; sauve(false); }, ville: v => { F().magasin.ville = v.trim(); sauve(false); },
-  exclure: v => { if (v) { F().exclus.push(v); sauve(); } }, vege: (v, e) => { F().vege = e.checked; sauve(false); }, double: (v, e) => { F().double = e.checked; sauve(false); },
+  exclure: v => { if (v) { F().exclus.push(v); sansFruitsRefuses(); sauve(); } }, vege: (v, e) => { F().vege = e.checked; sauve(false); }, double: (v, e) => { F().double = e.checked; sauve(false); },
   petitdej: (v, e) => { F().petitdej = e.checked; majPrep(); sauve(false); }, produit: (v, e) => { if (v) { ficheProduit(v); e.value = ''; } },
 };
 const FORMS = {

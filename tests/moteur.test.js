@@ -158,3 +158,19 @@ test('reproposer donne vraiment d’autres menus', () => {
   for (let g = 1; g <= 12; g++) { const s = lots({ budget: 60 }); planifie(profil(), s, {}, g); vus.add([...new Set(s.repas.map(r => PLATS[r.plat].base))].join('+')); }
   assert.ok(vus.size >= 8, [...vus].join(' | '));
 });
+test('fruits de saison : selon le mois, le nombre de personnes et les jours présents, comptés dans le budget', () => {
+  const pr = profil(), jan = M.fruitsDeSaison(pr, '2027-01-02');
+  assert.ok(jan.includes('pomme') && jan.includes('clementine') && !jan.includes('fraise') && !jan.includes('peche'));
+  assert.ok(M.fruitsDeSaison(pr, '2027-06-02').includes('fraise'));
+  for (let m = 1; m <= 12; m++) assert.ok(M.fruitsDeSaison(pr, `2027-${String(m).padStart(2, '0')}-10`).length >= 2, 'mois ' + m);
+  assert.ok(!M.fruitsDeSaison(profil({ exclus: ['kiwi'] }), '2027-01-02').includes('kiwi'));
+  const s = lots({ budget: 60 }); s.jours[5].n = 4; s.jours[6].midi = s.jours[6].soir = 'absent'; s.repas = M.creerLots(s.jours, [0, 4]);
+  assert.equal(M.portionsFruits(s.jours, 2), 2 * (5 + 4));
+  const r0 = planifie(pr, s), plats = s.repas.map(r => r.plat), avant = M.panier(ctx, s).total;
+  s.fruits = { parJour: 2, choix: ['pomme', 'kiwi'] };
+  assert.equal(M.besoinsFruits(s).pomme, 9 * 160); assert.deepEqual(s.repas.map(r => r.plat), plats);
+  assert.ok(Math.abs(M.panier(ctx, s).total - avant - 9 * 0.4 - 9 * 0.4) < 0.01);
+  const r = planifie(pr, s); assert.ok(r.cout <= 60); assert.equal(M.panier(ctx, s).total, r.cout);
+  const st = M.rangerCourses({}, M.panier(ctx, s).lignes, {}, s); assert.equal(M.panier(ctx, s, st).total, 0);
+  assert.equal(M.cloturer(ctx, s, st, '2027-01-11').pomme, undefined);
+});

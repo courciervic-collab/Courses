@@ -63,6 +63,23 @@ oignon|Oignons jaunes|Fruits et légumes|g|500|filet 500 g|1.20|40|1.1|F|25|25|n
 citron|Citron|Fruits et légumes|g|110|pièce|0.50|29|1|F|18|6|n||fruit
 banane|Banane|Fruits et légumes|g|120|pièce|0.25|90|1.1|F|5|5|n||fruit
 pomme|Pomme|Fruits et légumes|g|160|pièce|0.40|52|0.3|F|18|18|n||fruit
+poire|Poire|Fruits et légumes|g|170|pièce|0.55|57|0.4|F|7|7|n||fruit
+kiwi|Kiwi|Fruits et légumes|g|90|pièce|0.40|61|1.1|F|14|14|n||fruit
+clementine|Clémentine|Fruits et légumes|g|75|pièce|0.25|47|0.8|F|10|10|n||fruit
+mandarine|Mandarine|Fruits et légumes|g|85|pièce|0.28|53|0.8|F|10|10|n||fruit
+orange|Orange|Fruits et légumes|g|200|pièce|0.45|47|0.9|F|14|14|n||fruit
+pamplemousse|Pamplemousse|Fruits et légumes|g|350|pièce|1.00|42|0.8|F|14|3|n||fruit
+raisin|Raisin|Fruits et légumes|g|500|barquette 500 g|2.40|69|0.7|F|6|6|n||fruit
+fraise|Fraises|Fruits et légumes|g|500|barquette 500 g|3.90|33|0.7|F|3|2|n||fruit
+framboise|Framboises|Fruits et légumes|g|125|barquette 125 g|2.40|52|1.2|F|2|2|n||fruit
+cerise|Cerises|Fruits et légumes|g|500|sachet 500 g|3.90|63|1.1|F|5|5|n||fruit
+abricot|Abricot|Fruits et légumes|g|55|pièce|0.25|48|1.4|F|5|5|n||fruit
+peche|Pêche|Fruits et légumes|g|150|pièce|0.50|39|0.9|F|5|5|n||fruit
+nectarine|Nectarine|Fruits et légumes|g|140|pièce|0.48|44|1.1|F|5|5|n||fruit
+melon|Melon|Fruits et légumes|g|900|pièce|2.30|34|0.8|F|6|3|n||fruit
+prune|Prune|Fruits et légumes|g|45|pièce|0.16|46|0.7|F|6|6|n||fruit
+figue|Figue|Fruits et légumes|g|45|pièce|0.40|74|0.8|F|3|3|n||fruit
+myrtille|Myrtilles|Fruits et légumes|g|125|barquette 125 g|2.30|57|0.7|F|5|4|n||fruit
 riz|Riz basmati|Épicerie|g|1000|paquet 1 kg|2.60|350|8|P|||n||
 riz_complet|Riz complet|Épicerie|g|500|paquet 500 g|1.60|350|7.5|P|||n||
 pates|Pâtes complètes|Épicerie|g|500|paquet 500 g|1.15|350|13|P|||n|gluten|
@@ -115,6 +132,13 @@ export const ALLERGENES = { lait: 'Lactose / lait', gluten: 'Gluten', oeuf: 'Œu
   poisson: 'Poisson', crustaces: 'Crustacés', moutarde: 'Moutarde', celeri: 'Céleri', sesame: 'Sésame', sulfites: 'Sulfites' };
 export const PROTEINES = { poulet: 'Poulet', dinde: 'Dinde', boeuf: 'Bœuf', porc: 'Porc', poisson: 'Poisson', crustaces: 'Crevettes', oeuf: 'Œufs', vegetal: 'Végétal' };
 export const APPAREILS = { plaques: 'Plaques', four: 'Four', airfryer: 'Air fryer', microondes: 'Micro-ondes' };
+// Fruits de saison en France : [mois, grammes pour une portion]. Calendrier : evous.fr, « Fruits de saison en France ».
+export const FRUITS = {
+  pomme: [[1, 2, 3, 4, 6, 8, 9, 10, 11, 12], 160], poire: [[1, 2, 3, 4, 7, 8, 9, 10, 11, 12], 170], kiwi: [[1, 2, 3, 11, 12], 90], clementine: [[1, 2, 11, 12], 150],
+  mandarine: [[1, 2, 11, 12], 170], orange: [[1, 2, 3, 11, 12], 200], pamplemousse: [[1, 2, 3, 4, 5, 6], 175], raisin: [[8, 9, 10], 125], fraise: [[5, 6, 7, 8], 125],
+  framboise: [[6, 7, 8, 10], 62.5], cerise: [[5, 6, 7], 125], abricot: [[6, 7, 8], 165], peche: [[6, 7, 8, 9], 150], nectarine: [[7, 8], 140], melon: [[6, 7, 8, 9], 225],
+  prune: [[6, 7, 8, 9], 135], figue: [[7, 8, 9, 10], 90], myrtille: [[7, 8, 9, 10], 62.5],
+};
 // Versions rapides à choisir pour un produit : nom, kcal, protéines. Chacun peut aussi saisir les siennes.
 export const VARIANTES = {
   creme: [['Crème légère 4 %', 70, 3.2], ['Crème légère 12 %', 135, 3], ['Crème 30 %', 290, 2.3]],

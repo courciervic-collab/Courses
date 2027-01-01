@@ -1,5 +1,5 @@
 // Le cerveau de l'appli : choix des plats, panier, réserves, dates de péremption, tickets. Aucun accès à l'écran ici.
-import { ING } from './ingredients.js';
+import { ING, FRUITS } from './ingredients.js';
 import { PLATS, cuisson } from './plats.js';
 
 /* ---------- Dates (texte AAAA-MM-JJ, sans fuseau) ---------- */
@@ -128,9 +128,29 @@ export function besoins(repas, jours, appetit = 1) {
   }
   return b;
 }
+/* ---------- Fruits de saison ---------- */
+export const fruitsDeSaison = (pr, date) => Object.keys(FRUITS).filter(i => FRUITS[i][0].includes(+date.slice(5, 7)) && !pr.exclus.some(e => e === i || ING[i].tags.includes(e)) && !ING[i].all.some(a => pr.allergenes.includes(a)));
+/** Portions de fruits : par personne et par jour où l'on mange au moins une fois à la maison. */
+export const portionsFruits = (jours, parJour) => jours.reduce((s, j) => s + (MOMENTS.some(t => j[t] && j[t] !== 'absent') ? j.n * parJour : 0), 0);
+const prixPortion = (ctx, i) => { const x = produit(ctx, i); return x.prix / x.pack * FRUITS[i][1]; };
+/** Choix automatique : deux ou trois fruits de saison parmi les moins chers. */
+export function choisirFruits(ctx, pr, date, nb) {
+  const l = fruitsDeSaison(pr, date).sort((a, b) => prixPortion(ctx, a) - prixPortion(ctx, b)), out = [];
+  for (const i of l) if (out.length < (nb > 7 ? 3 : 2) && !(i === 'mandarine' && out.includes('clementine')) && !(i === 'clementine' && out.includes('mandarine'))) out.push(i);
+  return out;
+}
+/** Grammes de chaque fruit, portions partagées également entre les fruits choisis. */
+export function besoinsFruits(sem) {
+  const f = sem.fruits, b = {};
+  if (!f?.choix?.length) return b;
+  const n = portionsFruits(sem.jours, f.parJour), k = f.choix.length;
+  f.choix.forEach((i, j) => { const q = Math.floor(n / k) + (j < n % k ? 1 : 0); if (q) b[i] = q * FRUITS[i][1]; });
+  return b;
+}
 /** La liste de courses : ce qu'il faut acheter, en paquets entiers, réserves déduites. */
 export function panier(ctx, sem, stock = {}, appetit = 1) {
-  const b = besoins(sem.repas, sem.jours, appetit), lignes = [];
+  const b = besoins(sem.repas, sem.jours, appetit), lignes = [], fr = besoinsFruits(sem);
+  for (const i in fr) b[i] = (b[i] || 0) + fr[i];
   for (const i in b) {
     const x = produit(ctx, i), base = x.cons === 'B';
     const manque = base ? (sem.manque?.[i] ? 1 : 0) : b[i] - (stock[i]?.q || 0);
@@ -264,9 +284,10 @@ function juge(ctx, pr, sem, stock) {
     }
     return f;
   };
-  const besoin = new Float64Array(ids.length), N = sem.repas.map(r => portions(r, sem.jours)), J = sem.repas.map(r => jourCuisine({ ...r, plat: null }));
+  const fruits = besoinsFruits(sem), besoin = new Float64Array(ids.length), N = sem.repas.map(r => portions(r, sem.jours)), J = sem.repas.map(r => jourCuisine({ ...r, plat: null }));
   const note = choix => {
     besoin.fill(0);
+    for (const i in fruits) besoin[idx[i]] += fruits[i];
     let s = 0;
     const vus = {}, prots = {}, lots = {}, legs = {}, us = {}, suite = [];
     for (let g = 0; g < choix.length; g++) {
@@ -452,6 +473,8 @@ export function cloturer(ctx, sem, stock, nouveauDebut, appetit = 1) {
   const s = structuredClone(stock);
   const geles = sem.courses ? new Set(conseils(ctx, sem, stock, appetit).geler.map(g => g.id)) : new Set();
   const b = besoins(sem.repas.filter(r => !r.saute && sem.jours[jourCuisine(r)].date < nouveauDebut), sem.jours, appetit);
+  const fr = besoinsFruits(sem), passes = sem.jours.filter(j => j.date < nouveauDebut).length / sem.jours.length;
+  for (const i in fr) b[i] = (b[i] || 0) + fr[i] * passes;
   for (const i in s) {
     s[i].q = Math.round((s[i].q - (b[i] || 0)) * 10) / 10;
     if (geles.has(i)) { s[i].congele = true; delete s[i].dlc; }
@@ -463,7 +486,7 @@ export function cloturer(ctx, sem, stock, nouveauDebut, appetit = 1) {
 /* ---------- Tickets de caisse ---------- */
 const net = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/œ/gi, 'oe').toLowerCase().replace(/[^a-z0-9%,. ]/g, ' ').replace(/\s+/g, ' ').trim();
 // Mots attendus sur un ticket pour chaque produit : tous les groupes doivent être présents (a/b = l'un ou l'autre), !mot = interdit.
-const MOTS = `poulet: poulet/plt filet/filets/blanc/blancs/flt !surg !pane !roti|pilons: pilon/pilons|dinde: dinde escalope/escalopes/esc|hache: hache/hach/haches !surg !veg|emince_boeuf: boeuf/bf emince/em/lamelles|filet_mignon: mignon|cote_porc: porc/pc cote/cotes|jambon: jambon/jbon|blanc_dinde: dinde blanc/tranche/tranches !escalope|lardons: lardon/lardons/allumette/allumettes|saumon: saumon !fume|oeuf: oeuf/oeufs|skyr: skyr|fromage_blanc: fromage/fromag/frge blanc/blc|yaourt_soja: soja yaourt/dessert/nature|mozza: mozzarella/mozza/mozzarel|feta: feta|rape: rape/emmental|creme: creme/crm !dessert !soja !glacee|creme_soja: creme/cuisine soja|tofu: tofu !fume|tofu_fume: tofu fume|hache_vege: hache/emince vegetal/veg|gnocchi: gnocchi/gnocchis|poulet_surg: poulet/plt surg/surgele/surgeles|hache_surg: hache/haches surg/surgele/surgeles|colin: colin|cabillaud: cabillaud|crevettes: crevette/crevettes|potatoes: potatoes/potatoe|haricots_v: haricot/haricots/hv vert/verts/hv|brocoli: brocoli/brocolis|poelee: poelee|petits_pois: petits/pts/petit pois|epinards: epinard/epinards|ratatouille: ratatouille|chou_fleur: chou/choux fleur/fleurs|champignons: champignon/champignons/champ paris|pdt: pdt/pomme/pommes terre/pdt|patate_douce: patate/patates douce/douces|carotte: carotte/carottes !rapee !rapees|courgette: courgette/courgettes|tomate: tomate/tomates !cerise !cerises !pelees !concassees !coulis !sauce !concentre|tomates_c: tomate/tomates cerise/cerises|concombre: concombre|poivron: poivron/poivrons|salade: salade/laitue/mache|poireau: poireau/poireaux|chou: chou blanc|avocat: avocat/avocats|oignon: oignon/oignons|citron: citron/citrons|banane: banane/bananes|pomme: pomme/pommes !terre|riz: riz basmati|riz_complet: riz complet|pates: penne/spaghetti/coquillettes/fusilli/pates/spag !pate|semoule: semoule/couscous|boulgour: boulgour/boulghour|quinoa: quinoa|nouilles: nouille/nouilles|lentilles: lentille/lentilles !corail|lentilles_c: lentille/lentilles corail|avoine: avoine|pois_chiches: chiche/chiches|haricots_r: haricot/haricots rouge/rouges|mais: mais !chips|thon: thon|sardines: sardine/sardines|tomates_p: tomate/tomates pelees/concassees/pulpe|coulis: coulis/passata|lait_coco: coco lait|wraps: tortilla/tortillas/wrap/wraps|pain: pain complet/mie|buns: burger/buns pain/buns|houmous: houmous/hummus|beurre_cac: cacahuete/cacahuetes/cacah beurre|amandes: amande/amandes|chapelure: chapelure|huile: huile olive|maggi: maggi/arome|soja: sauce soja|moutarde: moutarde|paprika: paprika|curry: curry|cumin: cumin|miel: miel|vinaigre: vinaigre/balsamique`
+const MOTS = `poulet: poulet/plt filet/filets/blanc/blancs/flt !surg !pane !roti|pilons: pilon/pilons|dinde: dinde escalope/escalopes/esc|hache: hache/hach/haches !surg !veg|emince_boeuf: boeuf/bf emince/em/lamelles|filet_mignon: mignon|cote_porc: porc/pc cote/cotes|jambon: jambon/jbon|blanc_dinde: dinde blanc/tranche/tranches !escalope|lardons: lardon/lardons/allumette/allumettes|saumon: saumon !fume|oeuf: oeuf/oeufs|skyr: skyr|fromage_blanc: fromage/fromag/frge blanc/blc|yaourt_soja: soja yaourt/dessert/nature|mozza: mozzarella/mozza/mozzarel|feta: feta|rape: rape/emmental|creme: creme/crm !dessert !soja !glacee|creme_soja: creme/cuisine soja|tofu: tofu !fume|tofu_fume: tofu fume|hache_vege: hache/emince vegetal/veg|gnocchi: gnocchi/gnocchis|poulet_surg: poulet/plt surg/surgele/surgeles|hache_surg: hache/haches surg/surgele/surgeles|colin: colin|cabillaud: cabillaud|crevettes: crevette/crevettes|potatoes: potatoes/potatoe|haricots_v: haricot/haricots/hv vert/verts/hv|brocoli: brocoli/brocolis|poelee: poelee|petits_pois: petits/pts/petit pois|epinards: epinard/epinards|ratatouille: ratatouille|chou_fleur: chou/choux fleur/fleurs|champignons: champignon/champignons/champ paris|pdt: pdt/pomme/pommes terre/pdt|patate_douce: patate/patates douce/douces|carotte: carotte/carottes !rapee !rapees|courgette: courgette/courgettes|tomate: tomate/tomates !cerise !cerises !pelees !concassees !coulis !sauce !concentre|tomates_c: tomate/tomates cerise/cerises|concombre: concombre|poivron: poivron/poivrons|salade: salade/laitue/mache|poireau: poireau/poireaux|chou: chou blanc|avocat: avocat/avocats|oignon: oignon/oignons|citron: citron/citrons|banane: banane/bananes|pomme: pomme/pommes !terre !jus !compote !compotes|poire: poire/poires !jus !compote|kiwi: kiwi/kiwis|clementine: clementine/clementines|mandarine: mandarine/mandarines|orange: orange/oranges !jus|pamplemousse: pamplemousse/pamplemousses/pomelo/pomelos !jus|raisin: raisin/raisins !jus !sec !secs|fraise: fraise/fraises !confiture !yaourt !surg|framboise: framboise/framboises !confiture !yaourt !surg|cerise: cerise/cerises !confiture !tomate !tomates|abricot: abricot/abricots !confiture !jus !sec !secs|peche: peche/peches !jus !sirop|nectarine: nectarine/nectarines|melon: melon/melons|prune: prune/prunes|figue: figue/figues !seche !seches|myrtille: myrtille/myrtilles !confiture !yaourt !surg|riz: riz basmati|riz_complet: riz complet|pates: penne/spaghetti/coquillettes/fusilli/pates/spag !pate|semoule: semoule/couscous|boulgour: boulgour/boulghour|quinoa: quinoa|nouilles: nouille/nouilles|lentilles: lentille/lentilles !corail|lentilles_c: lentille/lentilles corail|avoine: avoine|pois_chiches: chiche/chiches|haricots_r: haricot/haricots rouge/rouges|mais: mais !chips|thon: thon|sardines: sardine/sardines|tomates_p: tomate/tomates pelees/concassees/pulpe|coulis: coulis/passata|lait_coco: coco lait|wraps: tortilla/tortillas/wrap/wraps|pain: pain complet/mie|buns: burger/buns pain/buns|houmous: houmous/hummus|beurre_cac: cacahuete/cacahuetes/cacah beurre|amandes: amande/amandes|chapelure: chapelure|huile: huile olive|maggi: maggi/arome|soja: sauce soja|moutarde: moutarde|paprika: paprika|curry: curry|cumin: cumin|miel: miel|vinaigre: vinaigre/balsamique`
   .split('|').map(l => { const [id, r] = l.split(': '); const m = r.split(' '); return { id, oui: m.filter(x => x[0] !== '!').map(x => x.split('/')), non: m.filter(x => x[0] === '!').map(x => x.slice(1)) }; });
 
 export function reconnaitre(libelle, appris = {}) {
