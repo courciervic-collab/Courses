@@ -116,7 +116,7 @@ test('courses avancées : les repas pas encore mangés restent en réserve', () 
 const lots = (o = {}) => { const s = semaine(o); s.repas = M.creerLots(s.jours, o.cuisine || M.joursCuisineAuto(7)); return s; };
 test('batch : peu de préparations, en grandes quantités, dans le budget et sans tofu', () => {
   for (const g of [1, 2, 3, 4, 5, 6]) {
-    const pr = profil({ exclus: ['tofu'] }), s = lots({ budget: 60 }), r = planifie(pr, s, {}, g), f = M.fournees(s, pr.appareils);
+    const pr = profil({ exclus: ['tofu'], platsCuisine: 2 }), s = lots({ budget: 60 }), r = planifie(pr, s, {}, g), f = M.fournees(s, pr.appareils);
     assert.ok(r.cout <= 60, r.cout); assert.equal(f.length, 2);
     for (const x of f) {
       const b = x.prep.filter(k => !/^[fl]:/.test(k.id));
@@ -144,4 +144,17 @@ test('batch : changer une préparation la remplace dans tous ses repas', () => {
   const b = PLATS[s.repas[0].plat].base, l = M.remplacantsLot(ctx, profil(), s, {}, 0, b);
   assert.ok(l.length > 3);
   for (const x of l) s.repas.forEach((r, i) => { if (r.c === 0) assert.notEqual(PLATS[x.choix[i]].base, b); else assert.equal(x.choix[i], r.plat); });
+});
+test('batch : un seul plat principal par jour de cuisine par défaut, et il change d’une cuisine à l’autre', () => {
+  for (const o of [{}, { aimes: [] }, { allergenes: ['lait', 'gluten'] }, { appareils: ['plaques'] }, { vege: true }]) for (let g = 1; g < 9; g++) {
+    const midi = ['maison', 'maison', 'emporter', 'absent', 'emporter', 'maison', 'maison'], s = lots({ budget: 60, midi }), r = planifie(profil(o), s, {}, g);
+    const par = {}; for (const x of s.repas) (par[x.c] ||= new Set()).add(PLATS[x.plat].base);
+    for (const c in par) assert.equal(par[c].size, 1, JSON.stringify(o) + g);
+    assert.notDeepEqual([...par[0]], [...par[4]]); assert.ok(r.cout <= 60);
+  }
+});
+test('reproposer donne vraiment d’autres menus', () => {
+  const vus = new Set();
+  for (let g = 1; g <= 12; g++) { const s = lots({ budget: 60 }); planifie(profil(), s, {}, g); vus.add([...new Set(s.repas.map(r => PLATS[r.plat].base))].join('+')); }
+  assert.ok(vus.size >= 8, [...vus].join(' | '));
 });

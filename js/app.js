@@ -76,7 +76,7 @@ function vueJours() {
   return `<div class="puces">${[...new Set([auj, hab])].map(d => date(d, 'debut', p.debut)).join('')}</div>
   <p style="margin-top:16px;font-weight:600">${fins.length > 1 ? 'Courses suivantes' : `Courses suivantes : ${dateCourte(fin)}`}</p>${fins.length > 1 ? `<div class="puces" style="margin-top:6px">${fins.map(d => date(d, 'fin', fin)).join('')}</div>` : ''}
   <p class="aide" style="margin-top:6px">${p.jours.length} jours à prévoir, jusqu’à ${nomJour(M.plusJours(fin, -1))} soir inclus. Les repas du ${dateCourte(fin)} viendront des courses suivantes.</p>
-  ${batch(f) ? `<h2 style="margin-top:26px">Quand cuisines-tu ?</h2><p class="aide" style="margin-top:6px">Tu prépares tout en quantité ces jours-là, puis tu n’as plus qu’à réchauffer. Au-delà de 3 jours au frigo, les portions passent au congélateur.</p><div class="puces">${p.jours.map(j => `<button class="p" data-a="cuisine" data-v="${j.date}" aria-pressed="${(p.cuisine || []).includes(j.date)}">${maj1(nomJour(j.date))}${p.jours.length > 7 ? ' ' + +j.date.slice(8) : ''}</button>`).join('')}</div>` : ''}
+  ${batch(f) ? `<h2 style="margin-top:26px">Quand cuisines-tu ?</h2><p class="aide" style="margin-top:6px">Tu prépares tout en quantité ces jours-là, puis tu n’as plus qu’à réchauffer. Au-delà de 3 jours au frigo, les portions passent au congélateur.</p><div class="puces">${p.jours.map(j => `<button class="p" data-a="cuisine" data-v="${j.date}" aria-pressed="${(p.cuisine || []).includes(j.date)}">${maj1(nomJour(j.date))}${p.jours.length > 7 ? ' ' + +j.date.slice(8) : ''}</button>`).join('')}</div><p style="margin-top:16px;font-weight:600">Plats principaux à chaque cuisine</p><div class="puces" style="margin-top:6px">${[[1, 'Un seul'], [2, 'Deux']].map(([n, t]) => `<button class="p" data-a="platsCuisine" data-v="${n}" aria-pressed="${(f.platsCuisine ?? 1) === n}">${t}</button>`).join('')}</div><p class="aide" style="margin-top:6px">${(f.platsCuisine ?? 1) === 1 ? 'Le même plat jusqu’à la cuisine suivante, avec des accompagnements qui changent un peu.' : 'Deux plats à alterner jusqu’à la cuisine suivante.'}</p>` : ''}
   <h2 style="margin-top:26px">Tes repas</h2><p class="aide" style="margin-top:6px">Touche un repas pour changer : chez toi, à emporter (préparé à l’avance) ou pas là. Tes choix sont retenus pour la fois suivante.</p>
   ${p.jours.map((j, d) => `<div class="jour"><div class="rang"><h3>${maj1(dateCourte(j.date))}</h3>${pas('pers', d, j.n, 'personnes ' + nomJour(j.date))}</div><div class="etats">${mom.map(t => `<button class="etat ${j[t]}" data-a="etat" data-v="${d}" data-t="${t}">${TM[t]}<b>${ETATS[j[t]]}</b></button>`).join('')}</div></div>`).join('')}
   <div class="pile" style="padding:18px 0"><button class="b plein" data-a="proposer" ${nb ? '' : 'disabled'}>${ui.occupe === 'menus' ? 'Je compose tes menus…' : `Proposer ${nb} repas`}</button>
@@ -111,6 +111,8 @@ function vueSemaine() {
   if (!s.courses && pa.total > s.budget) o += `<p class="doute">Je n’ai pas trouvé moins cher pour ces repas. Mets environ ${Math.ceil(pa.total)} €, retire un repas ou relance la proposition.</p>`;
   if (s.repas.some(r => r.plat && !M.convient({ ...f, bannis: [] }, PLATS[r.plat]))) o += `<p class="doute">Tes réglages ont changé : certains plats ne te conviennent plus. ${s.courses ? 'Change-les un par un.' : 'Touche « Tout reproposer ».'}</p>`;
   const four = M.fournees(s, f.appareils, f.appetit);
+  const mains = x => new Set(x.repas.map(r => PLATS[r.plat].base)).size;
+  if (!s.courses && batch(f) && !s.repas.some(r => r.verrou) && four.some(x => mains(x) > (f.platsCuisine ?? 1))) o += '<div class="bande" style="margin:16px 0 0;border-radius:16px"><b>Ces menus prévoient plusieurs plats par jour de cuisine.</b><br>L’appli peut maintenant n’en faire qu’un.<br><button class="b clair" style="margin-top:12px" data-a="encore">Tout reproposer</button></div>';
   if (four.length) o += `<h2 style="margin-top:22px">${four.length > 1 ? `Tu cuisines ${four.length} fois` : 'Tu cuisines une fois'}</h2>${four.map(x => `<button class="lot" data-a="fournee" data-v="${x.c}"><span class="rang"><b>${s.jours[x.c].date === auj ? 'Aujourd’hui' : maj1(dateCourte(s.jours[x.c].date))}</b><span>environ ${duree(x.min)}</span></span><ul>${x.prep.map(k => `<li><b>${k.portions} portion${k.portions > 1 ? 's' : ''}</b> ${h(k.nom)}</li>`).join('')}</ul><span class="lien">Quantités et étapes</span></button>`).join('')}<h2 style="margin-top:28px">Tes repas</h2>`;
   s.jours.forEach((j, d) => {
     const ici = s.repas.flatMap(r => r.slots.map(x => ({ r, x }))).filter(y => y.x.d === d).sort((a, b) => M.MOMENTS.indexOf(a.x.t) - M.MOMENTS.indexOf(b.x.t));
@@ -313,7 +315,7 @@ function composer(base, graine) {
   const f = F();
   ui.occupe = 'menus'; dessine();
   setTimeout(() => {
-    const r = M.proposer(ctx(), reglages(f), base, f.stock, graine ?? Date.now());
+    const r = M.proposer(ctx(), { ...f, recents: [...f.recents, ...(f.sem?.repas || []).filter(r => r.plat && !r.verrou).map(r => PLATS[r.plat].base)] }, base, f.stock, graine ?? Date.now());
     f.sem = { ...base, repas: r.repas }; f.prep = null; ui.occupe = '';
     sauve(); scrollTo(0, 0);
   }, 40);
@@ -355,6 +357,7 @@ const ACTIONS = {
   },
   annulePrep: () => { F().prep = null; sauve(); }, encore: () => { const s = F().sem; composer(construire(s, s.repas)); },
   cuisine: d => { const p = F().prep; p.cuisine ||= []; bascule(p.cuisine, d.v); if (!p.cuisine.length) { p.cuisine = [d.v]; toast('Garde au moins un jour de cuisine.'); } p.cuisine.sort(); p.touche = true; sauve(); },
+  platsCuisine: d => { F().platsCuisine = +d.v; sauve(); },
   batch: d => { F().batch = !!d.v; sauve(); }, fournee: d => fournee(d.v), lot: d => changerLot(d.v, d.b),
   lotOk: d => { const x = ui.lot[+d.v]; F().sem.repas.forEach((r, i) => { if (r.plat !== x.choix[i]) { r.plat = x.choix[i]; r.verrou = true; } }); ferme(); sauve(); toast('Préparation changée, liste mise à jour.'); },
   aimePas: d => { const p = PLATS[repasDe(d.r).plat]; feuille(`${titreF('Qu’est-ce que tu n’aimes pas ?')}<p class="aide">Je ne le proposerai plus. Tu peux revenir en arrière dans Profil.</p><div class="puces">${Object.keys(p.ing).filter(i => ING[i].cons !== 'B').map(i => `<button class="p" data-a="sansIng" data-v="${i.startsWith('tofu') ? 'tofu' : i}">${h(i.startsWith('tofu') ? 'Tofu' : M.produit(ctx(), i).nom)}</button>`).join('')}</div><button class="b clair plein" style="margin-top:18px" data-a="bannir" data-v="${d.v}" data-r="${d.r}">Seulement ce plat</button>`); },
@@ -446,4 +449,9 @@ addEventListener('hashchange', () => { const v = location.hash.slice(1); if (ACT
 dessine();
 S.relier(() => E, e => { E = e; if (!$('#feuille').open) dessine(); });
 lecteur();
-if ('serviceWorker' in navigator && !window.claude && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && !window.claude && location.protocol === 'https:') {
+  // Nouvelle version installée : on recharge, sauf au tout premier lancement ou si une fiche est ouverte. Tout est déjà enregistré.
+  const deja = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (deja && !$('#feuille').open) location.reload(); });
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}

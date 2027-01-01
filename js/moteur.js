@@ -205,16 +205,17 @@ function noterLot(lots, r, p, suite) {
   return s;
 }
 const palier = (n, t) => t[Math.min(n, t.length - 1)] + Math.max(0, n - t.length + 1) * 5;
-function bilanLot(l, lots) {
+/** max : nombre de plats principaux voulus par jour de cuisine (1 par défaut). */
+function bilanLot(l, lots, max) {
   const b = Object.keys(l.base);
-  let s = palier(b.length, l.n > 3 ? [0, 1.2, 0, 4] : [0, 0, 3, 8]) + palier(Object.keys(l.f).length, [0, 0, 1.5, 6]) + palier(Object.keys(l.l).length, [0, 0, 0.8, 5]);
+  let s = 25 * Math.max(0, b.length - max) + (max > 1 ? palier(b.length, l.n > 3 ? [0, 1.2, 0, 4] : [0, 0, 3, 8]) : 0) + palier(Object.keys(l.f).length, [0, 0, 1.5, 6]) + palier(Object.keys(l.l).length, [0, 0, 0.8, 5]);
   if (l.n > 4) {
     for (const x of b) if (l.base[x] === 1) s += 1.5; // une préparation pour un seul repas ne vaut pas la peine
     for (const t of ['f', 'l']) for (const x in l[t]) if (l[t][x] === 1) s += 1;
     if (Object.keys(l.vert).length < 2) s += 1.2;
   }
   if (b.length > 1 && Object.keys(l.prot).length < 2) s += 1;
-  for (const x of b) for (const c in lots) if (lots[c] !== l && lots[c].base[x]) s += 0.8;
+  for (const x of b) for (const c in lots) if (lots[c] !== l && lots[c].base[x]) s += max > 1 ? 0.8 : 6;
   return s;
 }
 /** Remplace une préparation dans toute une fournée. null si aucune assiette ne convient. */
@@ -258,7 +259,7 @@ function juge(ctx, pr, sem, stock) {
       const e = [...Object.entries(p.lotIng).map(([i, q]) => [idx[i], q, 0]), ...Object.entries(p.minIng).map(([i, q]) => [idx[i], q, 1])];
       f = { p, k: e.map(x => x[0]), q: e.map(x => x[1]), min: e.map(x => x[2]), ...n };
       f.perso = 0.09 * Math.max(0, (p.repas === 'matin' ? 20 : 38) - n.prot) + 0.012 * Math.max(0, n.kcal - 720 * pr.appetit)
-        - (pr.aimes.includes(p.prot) ? 1.1 : 0) - (pr.favoris.includes(p.base) ? 1.8 : 0) + (pr.recents?.includes(p.base) ? 1.2 : 0);
+        - (pr.aimes.includes(p.prot) ? 1.1 : 0) - (pr.favoris.includes(p.base) ? 1.8 : 0) + (pr.recents?.includes(p.base) ? 1.2 : 0) + (pr.envie?.(p) || 0);
       cache.set(id, f);
     }
     return f;
@@ -291,7 +292,7 @@ function juge(ctx, pr, sem, stock) {
         suite.push(f);
       }
     }
-    for (const c in lots) s += bilanLot(lots[c], lots);
+    for (const c in lots) s += bilanLot(lots[c], lots, pr.platsCuisine ?? 1);
     if (suite.length > 5) for (const t of new Set(suite.map(f => f.p.prot))) s += 1.3 * Math.max(0, suite.filter(f => f.p.prot === t).length - suite.length * (pr.aimes.includes(t) ? 0.65 : 0.4));
     let cout = 0;
     for (let k = 0; k < besoin.length; k++) {
@@ -316,7 +317,9 @@ const jouable = (r, p) => p.repas === r.type && (!r.emporter || p.emporter);
 
 /** Propose une semaine. Les repas verrouillés ne bougent pas. */
 export function proposer(ctx, pr, sem, stock = {}, graine = Date.now()) {
-  const rnd = alea(graine), tous = candidats(pr), { note } = juge(ctx, pr, sem, stock);
+  const rnd = alea(graine), tous = candidats(pr);
+  // Une « envie » au hasard par recette et par accompagnement : chaque proposition est différente, à qualité proche.
+  const env = {}, envie = k => (env[k] ??= rnd()), { note } = juge(ctx, { ...pr, envie: p => 0.9 * envie(p.base) + (p.vue[1] ? 0.35 * envie('f' + p.vue[1]) + 0.35 * envie('l' + p.vue[2]) : 0.35) }, sem, stock);
   const pos = sem.repas.map(r => { const l = tous.filter(p => jouable(r, p)), lot = r.c !== undefined ? l.filter(p => p.lot) : []; return lot.length ? lot : l; });
   const parBase = {};
   for (const p of tous) if (p.lot && p.repas === 'plat') (parBase[p.base] ||= []).push(p);
@@ -352,7 +355,16 @@ export function proposer(ctx, pr, sem, stock = {}, graine = Date.now()) {
   const lots = sem.repas.some(r => r.c !== undefined);
   for (let essai = 0; essai < (lots ? 3 : 2); essai++) {
     let c = sem.repas.map((r, i) => libres.includes(i) ? tirer(i) : garde[i] ? r.plat : null), e = note(c);
-    if (lots) for (const i of libres) if (sem.repas[i].c !== undefined) c[i] = reprendre(c, i);
+    if (lots) { // départ : un plat principal tiré au sort par jour de cuisine, ou celui déjà gardé
+      const jc = {};
+      sem.repas.forEach((r, i) => { if (r.c !== undefined && garde[i] && PLATS[c[i]].lot) jc[r.c] ||= PLATS[c[i]].base; });
+      for (const i of libres) {
+        const r = sem.repas[i];
+        if (r.c === undefined) continue;
+        const l = (parBase[jc[r.c] ||= PLATS[c[i]].base] || []).filter(p => jouable(r, p));
+        if (l.length) c[i] = un(l).id;
+      }
+    }
     e = note(c);
     const tours = libres.length ? 3500 : 0;
     for (let k = 0; k < tours; k++) {
