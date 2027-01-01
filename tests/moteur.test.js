@@ -1,0 +1,100 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ING } from '../js/ingredients.js';
+import { PLATS, cuisson } from '../js/plats.js';
+import * as M from '../js/moteur.js';
+
+const ctx = { prix: {}, perso: {} };
+const profil = o => ({ appareils: ['plaques', 'four', 'airfryer'], allergenes: [], exclus: [], bannis: [], aimes: ['poulet'], favoris: [], appetit: 1, vege: false, ...o });
+const semaine = (o = {}) => {
+  const jours = Array.from({ length: 7 }, (_, d) => ({ date: M.plusJours('2027-01-04', d), n: o.n || 1, matin: 'absent', midi: o.midi?.[d] ?? 'maison', soir: o.soir?.[d] ?? 'maison' }));
+  return { debut: '2027-01-04', budget: o.budget || 50, jours, repas: M.creerRepas(jours), manque: {} };
+};
+const planifie = (pr, s, stock = {}, g = 7) => { const r = M.proposer(ctx, pr, s, stock, g); s.repas = r.repas; return r; };
+
+test('tous les plats sont sains, protéinés et composés de produits connus', () => {
+  for (const p of Object.values(PLATS)) {
+    for (const i in p.ing) assert.ok(ING[i], p.id + ' ' + i);
+    const n = M.nutrition(ctx, p);
+    assert.ok(n.prot >= (p.repas === 'matin' ? 15 : 25), `${p.id} ${n.prot} g`);
+    assert.ok(n.kcal <= 760, `${p.id} ${n.kcal} kcal`);
+  }
+});
+test('le budget est respecté pour plusieurs foyers', () => {
+  for (const [n, b] of [[1, 50], [1, 60], [3, 120], [4, 150]]) {
+    const s = semaine({ n, budget: b }), r = planifie(profil(), s);
+    assert.equal(r.vides, 0);
+    assert.ok(r.cout <= b, `${n} pers. ${r.cout} > ${b}`);
+    assert.equal(M.panier(ctx, s, {}, 1).total, r.cout);
+  }
+});
+test('allergènes, refus et appareils sont toujours respectés', () => {
+  const pr = profil({ allergenes: ['lait', 'gluten'], exclus: ['porc', 'poisson', 'brocoli'], appareils: ['plaques'] });
+  for (const p of M.candidats(pr)) {
+    for (const i in p.ing) { assert.ok(!ING[i].all.includes('lait') && !ING[i].all.includes('gluten')); assert.ok(!ING[i].tags.includes('porc') && !ING[i].tags.includes('poisson') && i !== 'brocoli'); }
+    assert.ok(cuisson(p, ['plaques']).app.every(a => a === 'plaques'));
+  }
+  const r = planifie(pr, semaine({ budget: 70 }));
+  assert.equal(r.vides, 0);
+});
+test('un profil végétarien ne reçoit ni viande ni poisson', () => {
+  for (const p of M.candidats(profil({ vege: true }))) assert.ok(!p.familles.some(f => ['viande', 'poisson', 'crustaces'].includes(f)), p.id);
+});
+test('absent : rien de prévu ; à emporter : même plat que la veille au soir', () => {
+  const s = semaine({ midi: ['absent', 'emporter', 'absent', 'maison', 'emporter', 'absent', 'absent'], soir: ['maison', 'maison', 'maison', 'maison', 'absent', 'absent', 'absent'] });
+  planifie(profil(), s);
+  const t = s.repas.flatMap(r => r.slots.map(x => x.d + x.t));
+  assert.deepEqual(t.sort(), ['0soir', '1midi', '1soir', '2soir', '3midi', '3soir', '4midi'].sort());
+  const g = s.repas.find(r => r.slots.length === 2);
+  assert.ok(PLATS[g.plat].emporter); assert.equal(M.portions(g, s.jours), 2);
+});
+test('nombre de personnes différent selon les jours', () => {
+  const s = semaine(); s.jours[5].n = 4; s.repas.forEach(r => (r.plat = 'pates_thon'));
+  assert.equal(M.besoins(s.repas, s.jours).thon, 112 * (12 + 8));
+});
+test('les réserves diminuent la liste, et la semaine suivante repart des restes', () => {
+  const s = semaine(); planifie(profil(), s);
+  const p = M.panier(ctx, s), stock = M.rangerCourses({}, p.lignes, {}, s);
+  s.courses = true;
+  assert.equal(M.panier(ctx, s, stock).total, 0);
+  const apres = M.cloturer(ctx, s, stock, '2027-01-11');
+  for (const i in apres) { assert.ok(apres[i].q > 0); if (apres[i].dlc) assert.ok(apres[i].dlc >= '2027-01-11'); }
+});
+test('une date courte avance le plat concerné', () => {
+  const s = semaine({ midi: Array(7).fill('absent') });
+  const ids = ['omelette.pdt_roties.haricots_v', 'pates_thon', 'steak_surg.riz.poelee', 'chili_vege', 'colin_papillote.riz.brocoli', 'dahl', 'tandoori.riz.concombre'];
+  s.repas.forEach((r, i) => (r.plat = ids[i]));
+  const stock = M.rangerCourses({}, M.panier(ctx, s).lignes, { poulet: '2027-01-05', skyr: '2027-01-05', concombre: '2027-01-06' }, s);
+  const r = M.reorganiser(ctx, profil(), s, stock, 0);
+  const d = r.repas.findIndex(x => x.plat.startsWith('tandoori'));
+  assert.ok(d <= 1, 'jour ' + d);
+  assert.deepEqual(r.repas.map(x => x.plat).sort(), [...ids].sort());
+});
+test('le poulet utilisé trop tard est à congeler, pas à jeter', () => {
+  const s = semaine({ midi: Array(7).fill('absent') });
+  s.repas.forEach((r, i) => (r.plat = i === 0 || i === 5 ? 'papillote.potatoes.haricots_v' : 'pates_thon'));
+  const stock = M.rangerCourses({}, M.panier(ctx, s).lignes, { poulet: '2027-01-08' }, s), c = M.conseils(ctx, s, stock);
+  const g = c.geler.find(x => x.id === 'poulet');
+  assert.equal(g.q, 300); assert.ok(c.decongeler[s.repas[5].id].includes('poulet')); assert.equal(c.alertes.length, 0);
+});
+test('ticket lu sur le téléphone : articles, poids, quantités et total', () => {
+  const t = `INTERMARCHE SUPER\nFILET POULET 450G 6,35 B\nCREME LEGERE 4% 20CL 0,89\nTOMATES GRAPPE\n0,482 kg x 2,99 €/kg 1,44\nRIZ BASMATI 1KG\n2 x 2,45 4,90\nTABLETTES LAVE VAISSELLE 7,90\nREMISE -1,00\nTOTAL 21,48\nCB 21,48`;
+  const r = M.verifierTicket(ctx, M.lireTexteTicket(t)), de = id => r.articles.find(a => a.id === id);
+  assert.equal(de('poulet').prix, 6.35); assert.equal(de('poulet').pack, 450); assert.equal(de('creme').pack, 200);
+  assert.equal(de('tomate').prix, 0.39); assert.equal(de('riz').prix, 2.45);
+  assert.equal(r.total, 21.48); assert.ok(r.articles.some(a => !a.id && /LAVE/.test(a.libelle)));
+});
+test('un prix absurde est signalé et non coché ; un identifiant inventé est ignoré', () => {
+  const r = M.verifierTicket(ctx, { articles: [{ libelle: 'RIZ', id: 'riz', prix: 26 }, { libelle: 'X', id: 'constructor', prix: 2 }], total: 'x' });
+  assert.ok(r.articles[0].doute && !r.articles[0].ok); assert.equal(r.articles[1].id, null); assert.equal(r.total, null);
+});
+test('mes produits : une crème à 4 % change les calories', () => {
+  const p = PLATS['dinde_moutarde.riz.brocoli'];
+  const a = M.nutrition({ perso: { creme: { nom: 'Crème 30 %', kcal: 290, prot: 2.3 } } }, p).kcal;
+  assert.ok(M.nutrition(ctx, p).kcal < a);
+});
+test('un plat gardé qui contient un allergène ajouté ensuite est remplacé', () => {
+  const s = semaine(); s.repas.forEach(r => { r.plat = 'pates_jambon'; r.verrou = true; });
+  const r = M.proposer(ctx, profil({ allergenes: ['lait'] }), s, {}, 1);
+  assert.ok(r.repas.every(x => x.plat && !PLATS[x.plat].allergenes.includes('lait')));
+});
