@@ -1,3 +1,5 @@
+@font-face{font-family:Gabarito;src:url(polices/gabarito.woff2) format("woff2");font-weight:400 900;font-display:swap}
+@font-face{font-family:Figtree;src:url(polices/figtree.woff2) format("woff2");font-weight:300 900;font-display:swap}
 :root{color-scheme:light dark;--bg:light-dark(#fff,#1b1210);--ink:light-dark(#2a1512,#fbeee9);--doux:light-dark(#6f5650,#c9afa8);--ligne:light-dark(#eeddd8,#40302c);--champ:light-dark(#fdf1ec,#2a1d1a);--tomate:light-dark(#d93a26,#b92f1e);--rouge:light-dark(#bb2a18,#ff9a88);--jaune:#ffcb45;--vert:light-dark(#23733a,#8fd69f)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}

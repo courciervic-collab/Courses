@@ -145,8 +145,16 @@ function changerLot(c, base) {
   ui.lot = l;
   feuille(`${titreF('Changer cette préparation')}<p class="aide">Elle sera remplacée dans tous les repas de la cuisine de ${nomJour(f.sem.jours[c].date)}. Le prix indiqué est l’effet sur les courses.</p>${l.map((x, k) => { const p = PLATS[x.id]; return `<button class="repas" data-a="lotOk" data-v="${k}">${assiette(p)}<span><span class="m">${M.nutrition(ctx(), p, f.appetit).prot} g prot. · ${x.ecart > 0.004 ? '+' + eur(x.ecart) : x.ecart < -0.004 ? '−' + eur(-x.ecart) : 'même prix'}</span><h3>${h(p.titre)}</h3></span></button>`; }).join('') || '<p style="padding:20px 0">Aucune autre préparation possible avec tes réglages.</p>'}`);
 }
+/* Installation sur l'écran d'accueil (version en ligne seulement) */
+const EN_LIGNE = !window.claude, IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const installee = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+let invite = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); invite = e; if (!$('#feuille').open && document.activeElement?.tagName !== 'INPUT') dessine(); });
+addEventListener('appinstalled', () => { invite = null; dessine(); });
+const blocInstall = () => !EN_LIGNE || installee() ? '' : `<div class="bande" style="margin-top:0"><h2>Installe l’appli sur ton téléphone</h2>${invite ? '<button class="b clair" style="margin-top:12px" data-a="installer">Installer</button>' : IOS ? '<p style="margin-top:8px">Dans Safari, touche le bouton Partager, puis « Sur l’écran d’accueil ». Fais-le avant de remplir tes réglages : l’appli installée a sa propre mémoire.</p>' : '<p style="margin-top:8px">Dans Chrome, touche le menu ⋮ en haut à droite, puis « Ajouter à l’écran d’accueil » ou « Installer l’application ».</p>'}</div>`;
+const formRestaurer = () => '<form data-f="importer" class="pile"><textarea name="t" rows="3" aria-label="Sauvegarde à restaurer" placeholder="Colle une sauvegarde ici"></textarea><button class="b clair plein">Restaurer</button></form>';
 function vueAccueil() {
-  return `<header class="tete"><h1>Des menus simples, protéinés, dans ton budget</h1><p>Règle ton foyer une fois. Tout reste modifiable ensuite.</p></header>${formProfil()}<section><button class="b plein" data-a="pret">Continuer</button>${Object.keys(E.foyers).length > 1 ? '<button class="b clair plein" style="margin-top:10px" data-a="supprOk">Annuler ce foyer</button>' : ''}</section>`;
+  return `${blocInstall()}<header class="tete"><h1>Des menus simples, protéinés, dans ton budget</h1><p>Règle ton foyer une fois. Tout reste modifiable ensuite.</p></header>${Object.keys(E.foyers).length === 1 ? `<section><details><summary>J’ai déjà une sauvegarde</summary>${formRestaurer()}</details></section>` : ''}${formProfil()}<section><button class="b plein" data-a="pret">Continuer</button>${Object.keys(E.foyers).length > 1 ? '<button class="b clair plein" style="margin-top:10px" data-a="supprOk">Annuler ce foyer</button>' : ''}</section>`;
 }
 
 /* ---------- Fiche d'un repas ---------- */
@@ -280,12 +288,12 @@ function formProfil() {
 function vueProfil() {
   const f = F(), ids = Object.keys(E.foyers);
   if (!f.pret) return vueAccueil();
-  return `<header class="tete"><h1>${h(f.nom)}</h1><p>${pers(f.personnes)} · ${h(magasin(f))}</p></header>
+  return `${blocInstall()}<header class="tete"><h1>${h(f.nom)}</h1><p>${pers(f.personnes)} · ${h(magasin(f))}</p></header>
   <section><h2>Changer de foyer</h2><p class="aide">Par exemple chez toi et chez tes parents : chacun a ses menus, ses appareils et ses allergènes.</p><div class="puces">${ids.map(i => `<button class="p" data-a="foyer" data-v="${i}" aria-pressed="${i === E.actif}">${h(E.foyers[i].nom)}</button>`).join('')}<button class="p" data-a="ajoutFoyer">+ Ajouter</button></div></section>
   ${formProfil()}
   <section><h2>Mes produits</h2><p class="aide">Choisis la version que tu achètes, comme une crème à 4 %, et ses vraies valeurs.</p><label class="ch">Produit<select id="prod" data-c="produit"><option value="">Choisir…</option>${Object.keys(ING).map(i => M.produit(ctx(), i)).sort((a, b) => a.nom.localeCompare(b.nom)).map(x => `<option value="${x.id}">${h(x.nom)}</option>`).join('')}</select></label></section>
   ${f.historique.length ? `<section><h2>Courses passées</h2><ul class="ing">${f.historique.slice(0, 8).map(x => `<li><span>Courses du ${new Date(x.debut + 'T12:00').toLocaleDateString('fr-FR')}</span><b>${eur(x.paye ?? x.total)}${x.paye ? '' : ' estimés'}</b></li>`).join('')}</ul></section>` : ''}
-  <section><details><summary>Sauvegarde</summary><p class="aide">Copie ce texte pour garder tes réglages ou les mettre sur un autre téléphone.</p><div class="pile"><button class="b clair plein" data-a="exporter">Copier ma sauvegarde</button><form data-f="importer" class="pile"><textarea name="t" rows="3" aria-label="Sauvegarde à restaurer" placeholder="Colle une sauvegarde ici"></textarea><button class="b clair plein">Restaurer</button></form></div></details>
+  <section><details><summary>Sauvegarde</summary><p class="aide">Copie ce texte pour garder tes réglages ou les mettre sur un autre téléphone.</p><div class="pile"><button class="b clair plein" data-a="exporter">Copier ma sauvegarde</button>${formRestaurer()}</div></details><p class="aide">${EN_LIGNE ? 'Tes données et tes photos de tickets restent sur ce téléphone. Si tu effaces les données du navigateur ou l’appli, elles sont perdues : pense à la sauvegarde.' : 'Tes données sont gardées dans ton compte Claude.'}</p>
   ${ids.length > 1 ? `<button class="lien" data-a="supprFoyer">Supprimer « ${h(f.nom)} »</button>` : ''}</section>`;
 }
 
@@ -326,6 +334,7 @@ function ranger() {
 const copier = (t, ok) => navigator.clipboard.writeText(t).then(() => toast(ok), () => toast('La copie est bloquée par le navigateur.'));
 
 const ACTIONS = {
+  installer: async () => { const i = invite; invite = null; await i?.prompt(); dessine(); },
   onglet: d => { onglet = d.v; history.replaceState(null, '', '#' + d.v); dessine(); scrollTo(0, 0); }, ferme,
   debut: d => { nouvellePrep(d.v); sauve(); }, fin: d => { nouvellePrep(F().prep.debut, d.v); sauve(); },
   jourCourses: d => { const f = F(); f.jourCourses = +d.v; if (f.prep) nouvellePrep(f.sem ? f.prep.debut : M.prochainJour(M.aujourdhui(), +d.v)); sauve(); },
@@ -379,7 +388,7 @@ const ACTIONS = {
   personnes: d => { const f = F(); f.personnes = Math.max(1, Math.min(12, f.personnes + +d.n)); majPrep(); sauve(); },
   appareil: d => { bascule(F().appareils, d.v); sauve(); }, allergene: d => { bascule(F().allergenes, d.v); sauve(); },
   aime: d => { const f = F(); bascule(f.aimes, d.v); f.exclus = f.exclus.filter(x => x !== d.v); sauve(); }, exclu: d => { const f = F(); bascule(f.exclus, d.v); f.aimes = f.aimes.filter(x => x !== d.v); sauve(); },
-  pret: () => { F().pret = true; onglet = 'semaine'; sauve(); scrollTo(0, 0); },
+  pret: () => { F().pret = true; if (EN_LIGNE) navigator.storage?.persist?.().catch(() => {}); onglet = 'semaine'; sauve(); scrollTo(0, 0); },
   foyer: d => { E.actif = d.v; sauve(); toast(`Foyer : ${F().nom}`); },
   ajoutFoyer: () => { const id = 'f' + Date.now(); E.foyers[id] = { ...nouveauFoyer('Nouveau foyer'), magasin: { ...F().magasin } }; E.actif = id; sauve(); scrollTo(0, 0); },
   supprFoyer: () => feuille(`${titreF(`Supprimer « ${h(F().nom)} » ?`)}<p>Ses menus, réserves et réglages seront effacés. Les prix appris restent.</p><div class="pile" style="margin-top:16px"><button class="b plein" data-a="supprOk">Supprimer</button><button class="b clair plein" data-a="ferme">Garder</button></div>`),

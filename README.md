@@ -10,3 +10,5 @@ Appli de téléphone, en français, gratuite : menus simples et protéinés selo
 - `js/app.js` : les écrans
 
 Les données restent dans le navigateur. Les tickets sont lus sur le téléphone avec Tesseract (dossier `ocr/`, licence Apache 2.0). Ouverte comme page Claude, l'appli garde les données dans l'espace privé du compte et Claude lit les tickets.
+
+Polices Gabarito et Figtree : licence OFL (dossier `polices/`). La page bloque toute connexion vers un autre site. À chaque mise à jour, augmenter le numéro de cache dans `sw.js`.
