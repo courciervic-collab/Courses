@@ -75,6 +75,9 @@ const BASES = [
   ['oeufs_plat', 'Œufs au plat', 'oeuf', { oeuf: 3, huile: 4 }, [['plaques', 5, 'Œufs : 4 min à feu moyen, à couvert pour le blanc.']], ['lentilles', 'quinoa', 'pates', 'pdt_roties'], ['epinards', 'ratatouille', 'haricots_v', 'petits_pois', 'poelee', 'champignons'], 0],
   ['tofu_soja', 'Tofu doré soja', 'vegetal', { tofu: 170, soja: 15, miel: 5, ail: 1, huile: 4 }, [['plaques', 12, 'Tofu en cubes bien essuyés : 9 min à feu vif, ajoute soja, miel et ail 2 min.'], ['airfryer', 15, 'Tofu en cubes, soja, miel, ail : 200 °C, 15 min.']], [...RIZ, 'boulgour', 'lentilles'], ['brocoli', 'poelee', 'haricots_v', 'courgette', 'carotte', 'petits_pois'], 1],
   ['tofu_fume', 'Tofu fumé poêlé', 'vegetal', { tofu_fume: 110, huile: 3 }, [['plaques', 8, 'Tofu fumé en dés : 7 à 8 min à la poêle.'], ['airfryer', 10, 'Tofu fumé en dés : 190 °C, 10 min.']], ['lentilles', 'quinoa', 'pates', 'boulgour', 'semoule'], ['epinards', 'brocoli', 'petits_pois', 'ratatouille', 'haricots_v', 'champignons'], 1],
+  ['steak_vege', 'Steak végétal', 'vegetal', { steak_vege: 100, huile: 3 }, [['plaques', 8, 'Steak végétal : 4 min par face à la poêle.'], ['airfryer', 9, 'Steak végétal : 190 °C, 9 min.']], ['lentilles', 'pates', 'quinoa', 'boulgour', 'semoule'], ['haricots_v', 'petits_pois', 'epinards', 'brocoli', 'ratatouille', 'poelee', 'salade'], 1],
+  ['pst_tomate', 'Haché de soja à la tomate', 'vegetal', { pst: 40, coulis: 130, oignons_s: 50, herbes: 1, ail: 1 }, [['plaques', 20, 'Réhydrate les protéines de soja 10 min dans l’eau chaude, égoutte. Dore-les 4 min avec les oignons, ajoute coulis, ail et herbes, 6 min.']], ['pates', 'riz', 'semoule', 'quinoa', 'boulgour'], ['courgette', 'epinards', 'haricots_v', 'poelee', 'brocoli', 'petits_pois'], 1],
+  ['pst_curry', 'Soja au curry coco', 'vegetal', { pst: 40, lait_coco: 90, curry: 3, oignons_s: 40 }, [['plaques', 20, 'Réhydrate les protéines de soja 10 min dans l’eau chaude, égoutte. Dore-les 4 min avec les oignons, ajoute coco et curry, 6 min.']], RIZ, ['haricots_v', 'brocoli', 'poelee', 'epinards', 'petits_pois', 'carotte'], 1],
   ['hache_vege', 'Haché végétal tomate', 'vegetal', { hache_vege: 125, coulis: 120, herbes: 1 }, [['plaques', 12, 'Haché végétal : 6 min à la poêle, ajoute coulis et herbes 5 min.']], ['pates', 'riz', 'semoule', 'quinoa', 'boulgour'], ['courgette', 'epinards', 'haricots_v', 'poelee', 'salade'], 1],
 ];
 
@@ -125,6 +128,7 @@ const P = [
   ['dahl', 'Dahl de lentilles corail', 'vegetal', { lentilles_c: 75, lait_coco: 80, tomates_p: 130, epinards: 120, curry: 3, riz: 35 }, [['plaques', 22, ['Lentilles, tomates, épinards, curry et 2 fois leur volume d’eau : 15 min.', 'Ajoute le lait de coco 3 min.', 'Sers avec le riz.']]], 1],
   ['bolo_lentilles', 'Pâtes bolognaise aux lentilles corail', 'vegetal', { pates: 65, lentilles_c: 60, coulis: 150, carotte: 80, oignons_s: 50, herbes: 1 }, [['plaques', 22, ['Oignons et carotte râpée 5 min, ajoute lentilles, coulis et un verre d’eau, 15 min.', 'Cuis les pâtes, mélange.']]], 1],
   ['chili_vege', 'Chili végétarien', 'vegetal', { haricots_r: 150, hache_vege: 80, tomates_p: 150, poivrons_s: 80, riz: 45, cumin: 2, paprika: 2 }, [['plaques', 22, ['Haché végétal et poivrons 7 min.', 'Ajoute tomates, haricots rincés et épices, 12 min.', 'Sers avec le riz.']]], 1],
+  ['chili_soja', 'Chili au soja', 'vegetal', { pst: 30, haricots_r: 110, tomates_p: 160, poivrons_s: 80, riz: 50, cumin: 2, paprika: 2 }, [['plaques', 25, ['Réhydrate les protéines de soja 10 min dans l’eau chaude, égoutte.', 'Dore-les avec les poivrons 5 min, ajoute tomates, haricots rincés et épices, 12 min.', 'Sers avec le riz.']]], 1],
   ['curry_pois', 'Curry pois chiches, tofu et épinards', 'vegetal', { pois_chiches: 130, tofu: 100, epinards: 180, lait_coco: 80, curry: 3 }, [['plaques', 15, ['Dore le tofu en dés 5 min.', 'Ajoute le reste, 10 min à couvert.']]], 1],
   ['nouilles_tofu', 'Nouilles sautées au tofu', 'vegetal', { nouilles: 65, tofu: 150, poelee: 180, soja: 15, ail: 1 }, [['plaques', 17, ['Cuis les nouilles.', 'Dore le tofu 7 min, ajoute la poêlée 7 min.', 'Mélange avec nouilles, soja et ail.']]], 1],
   ['bowl_vege', 'Bowl quinoa, pois chiches, tofu fumé', 'vegetal', { quinoa: 55, pois_chiches: 110, tofu_fume: 50, houmous: 30, carotte: 80, tomate: 100 }, [['plaques', 15, ['Cuis le quinoa 12 min.', 'Assemble avec pois chiches rincés, tofu en dés, crudités et houmous.']]], 1],
@@ -171,8 +175,12 @@ export function cuisson(plat, appareils) {
     etapes: [...best.choix].sort((a, b) => b[1] - a[1]).map(c => c[2]) };
 }
 
+// Ce qui se prépare en quelques minutes au moment du repas, même quand le reste est cuisiné à l'avance.
+const MINUTE = ['potatoes', 'salade', 'tomate', 'concombre', 'carotte'];
 export const PLATS = {};
 const ajoute = p => {
+  p.comp ||= [{ id: p.id, nom: p.nom, ing: p.ing, modes: p.modes }];
+  p.lotIng = fusion(...p.comp.filter(c => !c.minute).map(c => c.ing)); p.minIng = fusion(...p.comp.filter(c => c.minute).map(c => c.ing));
   p.allergenes = [...new Set(Object.keys(p.ing).flatMap(i => ING[i].all))];
   p.familles = [...new Set(Object.keys(p.ing).flatMap(i => ING[i].tags))];
   PLATS[p.id] = p;
@@ -180,8 +188,9 @@ const ajoute = p => {
 for (const [id, nom, prot, ing, modes, fec, leg, emp] of BASES)
   for (const f of new Set(fec)) for (const l of new Set(leg)) {
     const [fn, fi, fm] = FECULENTS[f], [ln, li, lm] = LEGUMES[l];
-    ajoute({ id: `${id}.${f}.${l}`, base: id, titre: nom, avec: `${fn} et ${ln}`, nom: `${nom}, ${fn} et ${ln}`, prot, ing: fusion(ing, fi, li), parts: [modes, fm, lm],
+    ajoute({ id: `${id}.${f}.${l}`, base: id, titre: nom, avec: `${fn} et ${ln}`, nom: `${nom}, ${fn} et ${ln}`, prot, ing: fusion(ing, fi, li), parts: [modes, fm, lm], lot: !!emp,
+      comp: [{ id: 'b:' + id, nom, ing, modes }, { id: 'f:' + f, nom: fn, ing: fi, modes: fm, minute: MINUTE.includes(f) }, { id: 'l:' + l, nom: ln, ing: li, modes: lm, minute: MINUTE.includes(l) }],
       emporter: !!emp && !['potatoes', 'salade'].includes(f) && l !== 'salade', repas: 'plat', vue: [prot, f, l] });
   }
-for (const [id, nom, prot, ing, modes, emp] of P) ajoute({ id, base: id, titre: nom, avec: '', nom, prot, ing, modes, emporter: !!emp, repas: 'plat', vue: [prot] });
+for (const [id, nom, prot, ing, modes, emp] of P) ajoute({ id, base: id, titre: nom, avec: '', nom, prot, ing, modes, emporter: !!emp, lot: !!emp, repas: 'plat', vue: [prot] });
 for (const [id, nom, prot, ing, modes] of MATIN) ajoute({ id, base: id, titre: nom, avec: '', nom, prot, ing, modes, emporter: true, repas: 'matin', vue: [prot] });

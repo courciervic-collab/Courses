@@ -112,3 +112,36 @@ test('courses avancées : les repas pas encore mangés restent en réserve', () 
   assert.equal(M.cloturer(ctx, s, stock, '2027-01-10').thon.q, 112);
   assert.equal(M.cloturer(ctx, s, stock, '2027-01-11').thon, undefined);
 });
+
+const lots = (o = {}) => { const s = semaine(o); s.repas = M.creerLots(s.jours, o.cuisine || M.joursCuisineAuto(7)); return s; };
+test('batch : peu de préparations, en grandes quantités, dans le budget et sans tofu', () => {
+  for (const g of [1, 2, 3, 4, 5, 6]) {
+    const pr = profil({ exclus: ['tofu'] }), s = lots({ budget: 60 }), r = planifie(pr, s, {}, g), f = M.fournees(s, pr.appareils);
+    assert.ok(r.cout <= 60, r.cout); assert.equal(f.length, 2);
+    for (const x of f) {
+      const b = x.prep.filter(k => !/^[fl]:/.test(k.id));
+      assert.ok(b.length <= 2, g + ' ' + b.map(k => k.nom)); assert.ok(x.prep.length <= 6, g + ' ' + x.prep.map(k => k.nom));
+    }
+    for (const y of s.repas) { assert.ok(PLATS[y.plat].lot); assert.ok(!PLATS[y.plat].familles.includes('tofu')); }
+    assert.ok(new Set(s.repas.map(y => PLATS[y.plat].prot)).size >= 2, 'une seule protéine, graine ' + g);
+  }
+});
+test('batch : les quantités des fournées correspondent aux portions', () => {
+  const s = lots({ n: 3, budget: 200 }); planifie(profil(), s);
+  const tot = M.besoins(s.repas, s.jours), q = {};
+  for (const x of M.fournees(s, profil().appareils)) for (const k of x.prep) for (const i in k.q) q[i] = (q[i] || 0) + k.q[i];
+  for (const r of s.repas) for (const i in PLATS[r.plat].minIng) q[i] = (q[i] || 0) + PLATS[r.plat].minIng[i] * 3;
+  for (const i in tot) assert.ok(Math.abs(tot[i] - q[i]) < 0.01, i);
+});
+test('batch : au-delà de 3 jours la portion passe au congélateur, et le midi à emporter vient de la fournée précédente', () => {
+  const s = lots({ cuisine: [0], budget: 60 }); planifie(profil(), s);
+  for (const r of s.repas) assert.equal(M.aCongeler(r), r.slots[0].d > 3);
+  const t = lots({ cuisine: [0, 3], midi: ['maison', 'maison', 'maison', 'emporter', 'maison', 'maison', 'maison'] });
+  assert.equal(t.repas.find(r => r.id === '3midi').c, 0); assert.equal(t.repas.find(r => r.id === '3soir').c, 3);
+});
+test('batch : changer une préparation la remplace dans tous ses repas', () => {
+  const s = lots({ budget: 60 }); planifie(profil(), s);
+  const b = PLATS[s.repas[0].plat].base, l = M.remplacantsLot(ctx, profil(), s, {}, 0, b);
+  assert.ok(l.length > 3);
+  for (const x of l) s.repas.forEach((r, i) => { if (r.c === 0) assert.notEqual(PLATS[x.choix[i]].base, b); else assert.equal(x.choix[i], r.plat); });
+});

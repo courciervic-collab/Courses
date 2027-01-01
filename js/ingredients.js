@@ -24,8 +24,9 @@ feta|Feta|Crèmerie|g|200|200 g|2.50|265|16|F|30|6|n|lait|laitage
 rape|Emmental râpé|Crèmerie|g|200|sachet 200 g|1.90|370|28|F|25|7|o|lait|laitage
 creme|Crème légère 4 %|Crèmerie|g|200|brique 20 cl|1.00|70|3.2|P|||n|lait|laitage
 creme_soja|Crème de soja cuisine|Épicerie|g|200|brique 20 cl|1.00|150|2.5|P|||n|soja|vegetal
-tofu|Tofu nature|Crèmerie|g|250|250 g|2.40|130|14|F|20|3|o|soja|vegetal
-tofu_fume|Tofu fumé|Crèmerie|g|200|200 g|2.90|165|18|F|20|3|o|soja|vegetal
+tofu|Tofu nature|Crèmerie|g|250|250 g|2.40|130|14|F|20|3|o|soja|vegetal,tofu
+tofu_fume|Tofu fumé|Crèmerie|g|200|200 g|2.90|165|18|F|20|3|o|soja|vegetal,tofu
+steak_vege|Steaks végétaux (soja, blé)|Crèmerie|g|200|2 x 100 g|3.30|180|18|F|14|2|o|soja,gluten|vegetal
 hache_vege|Haché végétal|Crèmerie|g|250|barquette 250 g|3.60|165|17|F|10|2|o|soja,gluten|vegetal
 gnocchi|Gnocchis à poêler|Crèmerie|g|350|sachet 350 g|1.80|165|4|F|25|3|o|gluten,oeuf,lait|
 poulet_surg|Filets de poulet surgelés|Surgelés|g|1000|sachet 1 kg|9.90|105|22|S|||n||poulet,viande
@@ -67,6 +68,7 @@ riz_complet|Riz complet|Épicerie|g|500|paquet 500 g|1.60|350|7.5|P|||n||
 pates|Pâtes complètes|Épicerie|g|500|paquet 500 g|1.15|350|13|P|||n|gluten|
 semoule|Semoule|Épicerie|g|500|paquet 500 g|1.10|355|12|P|||n|gluten|
 boulgour|Boulgour|Épicerie|g|500|paquet 500 g|1.60|345|12|P|||n|gluten|
+pst|Protéines de soja texturées|Épicerie|g|300|sachet 300 g|3.60|340|50|P|||n|soja|vegetal
 quinoa|Quinoa|Épicerie|g|400|paquet 400 g|3.20|365|14|P|||n||
 nouilles|Nouilles de blé|Épicerie|g|250|paquet 250 g|1.50|350|12|P|||n|gluten|
 lentilles|Lentilles vertes|Épicerie|g|500|paquet 500 g|1.70|330|25|P|||n||legumineuse

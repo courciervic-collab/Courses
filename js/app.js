@@ -9,7 +9,8 @@ const $ = s => document.querySelector(s);
 const h = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const eur = n => (n || 0).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
 const J = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
-const TM = { matin: 'Matin', midi: 'Midi', soir: 'Soir' }, ETATS = { maison: 'Chez moi', emporter: 'À emporter', absent: 'Pas là' };
+const TM = { matin: 'Matin', midi: 'Midi', soir: 'Soir' }, ETATS = { maison: 'Chez moi', emporter: 'À emporter', absent: 'Pas là', pret: 'Déjà prêt' };
+const EXCLUS = { ...PROTEINES, tofu: 'Tofu' };
 const ENSEIGNES = ['Intermarché', 'Super U', 'E.Leclerc', 'Carrefour', 'Auchan', 'Lidl', 'Aldi', 'Monoprix', 'Casino', 'Autre'];
 const nomJour = d => J[M.jourSemaine(d)];
 const dateCourte = d => new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -18,7 +19,7 @@ const pers = n => `${n} personne${n > 1 ? 's' : ''}`;
 
 /* ---------- État ---------- */
 const nouveauFoyer = nom => ({ nom, pret: false, personnes: 1, budget: 50, appetit: 1, magasin: { enseigne: 'Intermarché', ville: '' }, appareils: ['plaques'], allergenes: [], exclus: [], aimes: [], favoris: [], bannis: [],
-  vege: false, double: true, petitdej: false, jourCourses: 5, habitudes: J.map(() => ({ matin: 'maison', midi: 'maison', soir: 'maison' })), stock: {}, prep: null, sem: null, recents: [], historique: [] });
+  vege: false, batch: true, joursCuisine: null, double: true, petitdej: false, jourCourses: 5, habitudes: J.map(() => ({ matin: 'maison', midi: 'maison', soir: 'maison' })), stock: {}, prep: null, sem: null, recents: [], historique: [] });
 const neuf = () => ({ v: 1, maj: 0, actif: 'f1', foyers: { f1: nouveauFoyer('Chez moi') }, perso: {}, prix: {}, appris: {} });
 let E = S.lire() || neuf();
 let onglet = ['semaine', 'courses', 'plats', 'profil'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'semaine';
@@ -40,23 +41,42 @@ const puces = (act, obj, actifs, cls = '') => `<div class="puces">${Object.entri
 const pas = (act, v, n, nom) => `<span class="pas"><button data-a="${act}" data-v="${v}" data-n="-1" aria-label="Moins, ${h(nom)}">−</button><b>${n}</b><button data-a="${act}" data-v="${v}" data-n="1" aria-label="Plus, ${h(nom)}">+</button></span>`;
 
 /* ---------- Semaine ---------- */
+const batch = f => f.batch ?? true;
 const jourCourses = f => f.jourCourses ?? 5;
 /** Prépare la grille des repas, des courses choisies jusqu'aux suivantes. Garde les choix déjà faits pour les mêmes dates. */
 function nouvellePrep(debut, fin = M.finsPossibles(debut, jourCourses(F()))[0], garder = true) {
-  const f = F(), deja = Object.fromEntries((garder && f.prep?.jours || []).map(j => [j.date, j]));
+  const f = F(), deja = Object.fromEntries((garder && f.prep?.jours || []).map(j => [j.date, j])), avant = garder && f.prep?.debut === debut && f.prep.cuisine;
   f.prep = { debut, budget: f.prep?.budget ?? f.budget, jours: Array.from({ length: M.ecart(debut, fin) }, (_, d) => {
     const date = M.plusJours(debut, d), ha = f.habitudes[M.jourSemaine(date)];
-    return deja[date] || { date, n: ha.n || f.personnes, matin: f.petitdej ? ha.matin : 'absent', midi: ha.midi, soir: ha.soir };
+    return deja[date] || { date, n: ha.n || f.personnes, matin: f.petitdej ? ha.matin : 'absent', midi: ha.midi, soir: ha.soir, ...dejaPret(f, debut, date) };
   }) };
+  const j = f.prep.jours, hab = f.joursCuisine && j.filter(x => f.joursCuisine.includes(M.jourSemaine(x.date))).map(x => x.date);
+  f.prep.cuisine = (avant || []).filter(d => d >= debut && d < fin);
+  if (!f.prep.cuisine.length) f.prep.cuisine = hab?.length ? hab : M.joursCuisineAuto(j.length).map(d => j[d].date);
+}
+/** Courses avancées : les portions déjà cuisinées pour ces jours-là ne sont pas à refaire. */
+function dejaPret(f, debut, date) {
+  const s = f.sem, o = {};
+  if (!s?.courses) return o;
+  for (const r of s.repas) { const x = r.slots[0]; if (M.enLot(r) && !r.saute && s.jours[x.d].date === date && s.jours[r.c].date < debut) { o[x.t] = 'pret'; (o.pret ||= {})[x.t] = PLATS[r.plat].nom; } }
+  return o;
+}
+/** Assemble la semaine à remplir ; les plats gardés restent à leur place. */
+function construire(p, anciens = []) {
+  const f = F(), ix = (p.cuisine || []).map(d => M.ecart(p.debut, d)).filter(d => d >= 0 && d < p.jours.length);
+  const repas = batch(f) ? M.creerLots(p.jours, ix.length ? ix : M.joursCuisineAuto(p.jours.length)) : M.creerRepas(p.jours, f.double);
+  for (const r of repas) { const v = anciens.find(a => a.verrou && a.slots[0].d === r.slots[0].d && a.slots[0].t === r.slots[0].t && a.slots.length === r.slots.length); if (v) Object.assign(r, { plat: v.plat, verrou: true }); }
+  return { debut: p.debut, budget: p.budget, jours: p.jours, cuisine: p.cuisine, repas, manque: p.manque || {}, coche: {} };
 }
 const finPrep = p => M.plusJours(p.debut, p.jours.length);
 function vueJours() {
   const f = F(), p = f.prep, mom = f.petitdej ? ['matin', 'midi', 'soir'] : ['midi', 'soir'], fin = finPrep(p), auj = M.aujourdhui(), hab = M.prochainJour(auj, jourCourses(f));
-  const nb = p.jours.reduce((s, j) => s + mom.filter(t => j[t] !== 'absent' && j.n > 0).length, 0), fins = [...new Set([...M.finsPossibles(p.debut, jourCourses(f)), fin])].sort();
+  const nb = p.jours.reduce((s, j) => s + mom.filter(t => !['absent', 'pret'].includes(j[t]) && j.n > 0).length, 0), fins = [...new Set([...M.finsPossibles(p.debut, jourCourses(f)), fin])].sort();
   const date = (d, a, actif) => `<button class="p" data-a="${a}" data-v="${d}" aria-pressed="${d === actif}">${d === auj ? 'Aujourd’hui' : maj1(dateCourte(d))}</button>`;
   return `<div class="puces">${[...new Set([auj, hab])].map(d => date(d, 'debut', p.debut)).join('')}</div>
   <p style="margin-top:16px;font-weight:600">${fins.length > 1 ? 'Courses suivantes' : `Courses suivantes : ${dateCourte(fin)}`}</p>${fins.length > 1 ? `<div class="puces" style="margin-top:6px">${fins.map(d => date(d, 'fin', fin)).join('')}</div>` : ''}
   <p class="aide" style="margin-top:6px">${p.jours.length} jours à prévoir, jusqu’à ${nomJour(M.plusJours(fin, -1))} soir inclus. Les repas du ${dateCourte(fin)} viendront des courses suivantes.</p>
+  ${batch(f) ? `<h2 style="margin-top:26px">Quand cuisines-tu ?</h2><p class="aide" style="margin-top:6px">Tu prépares tout en quantité ces jours-là, puis tu n’as plus qu’à réchauffer. Au-delà de 3 jours au frigo, les portions passent au congélateur.</p><div class="puces">${p.jours.map(j => `<button class="p" data-a="cuisine" data-v="${j.date}" aria-pressed="${(p.cuisine || []).includes(j.date)}">${maj1(nomJour(j.date))}${p.jours.length > 7 ? ' ' + +j.date.slice(8) : ''}</button>`).join('')}</div>` : ''}
   <h2 style="margin-top:26px">Tes repas</h2><p class="aide" style="margin-top:6px">Touche un repas pour changer : chez toi, à emporter (préparé à l’avance) ou pas là. Tes choix sont retenus pour la fois suivante.</p>
   ${p.jours.map((j, d) => `<div class="jour"><div class="rang"><h3>${maj1(dateCourte(j.date))}</h3>${pas('pers', d, j.n, 'personnes ' + nomJour(j.date))}</div><div class="etats">${mom.map(t => `<button class="etat ${j[t]}" data-a="etat" data-v="${d}" data-t="${t}">${TM[t]}<b>${ETATS[j[t]]}</b></button>`).join('')}</div></div>`).join('')}
   <div class="pile" style="padding:18px 0"><button class="b plein" data-a="proposer" ${nb ? '' : 'disabled'}>${ui.occupe === 'menus' ? 'Je compose tes menus…' : `Proposer ${nb} repas`}</button>
@@ -84,25 +104,46 @@ function vueSemaine() {
   const s = f.sem, c = ctx(), pa = M.panier(c, s, f.stock, f.appetit), auj = M.aujourdhui(), co = s.courses ? M.conseils(c, s, f.stock, f.appetit) : null;
   const plats = s.repas.filter(r => r.plat && r.type !== 'matin'), moy = Math.round(plats.reduce((a, r) => a + M.nutrition(c, PLATS[r.plat], f.appetit).prot, 0) / (plats.length || 1));
   let o = tete(f, s, pa);
-  if (co && !s.geleFait && co.geler.length) o += `<div class="bande"><h2>À congeler en rentrant</h2><ul>${co.geler.map(g => `<li><b>${h(M.produit(c, g.id).nom)}, ${qte(ING[g.id], g.q)}</b>${g.repas.length ? ` pour ${g.repas.map(id => { const x = s.repas.find(r => r.id === id).slots[0]; return nomJour(s.jours[x.d].date) + ' ' + x.t; }).join(', ')}` : ' en réserve'}</li>`).join('')}</ul><p>Toujours avant la date limite, en portions. Si le produit a déjà été congelé, ne le recongèle pas.</p><button class="b clair" style="margin-top:12px" data-a="gele">C’est fait</button></div>`;
+  if (co && !s.geleFait && co.geler.length) o += `<div class="bande"><h2>À congeler en rentrant</h2><ul>${co.geler.map(g => `<li><b>${h(M.produit(c, g.id).nom)}, ${qte(ING[g.id], g.q)}</b>${g.repas.length ? ` pour ${[...new Set(g.repas.map(id => { const r = s.repas.find(r => r.id === id), x = r.slots[0]; return M.enLot(r) && ING[g.id].tags.length ? `la cuisine de ${nomJour(s.jours[r.c].date)}` : nomJour(s.jours[x.d].date) + ' ' + x.t; }))].join(', ')}` : ' en réserve'}</li>`).join('')}</ul><p>Toujours avant la date limite, en portions. Si le produit a déjà été congelé, ne le recongèle pas.</p><button class="b clair" style="margin-top:12px" data-a="gele">C’est fait</button></div>`;
   if (co?.alertes.length) o += `<div class="bande alerte"><h2>Ça risque de se perdre</h2>${[...new Map(co.alertes.map(a => [a.id + a.r, a])).values()].map(a => `<p style="margin-top:8px"><b>${h(M.produit(c, a.id).nom)}</b> : bon jusqu’à ${a.lim >= 0 ? nomJour(M.plusJours(s.debut, a.lim)) : 'avant les courses'}, prévu ${nomJour(s.jours[a.d].date)}. <button class="lien" data-a="remplacer" data-v="${a.r}">Changer ce plat</button></p>`).join('')}</div>`;
-  o += `<section><div class="rang"><h2>${plats.length} plats, ${moy} g de protéines en moyenne</h2></div><div class="rang" style="margin-top:6px">${s.courses ? '<button class="lien" data-a="dates">Modifier les dates de péremption</button>' : '<button class="lien" data-a="encore">Tout reproposer</button><button class="lien" data-a="modifier">Budget et jours</button>'}</div>`;
+  o += `<section><div class="rang"><h2>${plats.length} repas, ${moy} g de protéines en moyenne</h2></div><div class="rang" style="margin-top:6px">${s.courses ? '<button class="lien" data-a="dates">Modifier les dates de péremption</button>' : '<button class="lien" data-a="encore">Tout reproposer</button><button class="lien" data-a="modifier">Budget et jours</button>'}</div>`;
   if (s.repas.some(r => !r.plat)) o += '<p class="doute">Certains repas n’ont aucun plat possible avec tes réglages. Retire une exclusion ou ajoute un appareil dans Profil.</p>';
   if (!s.courses && pa.total > s.budget) o += `<p class="doute">Je n’ai pas trouvé moins cher pour ces repas. Mets environ ${Math.ceil(pa.total)} €, retire un repas ou relance la proposition.</p>`;
   if (s.repas.some(r => r.plat && !M.convient({ ...f, bannis: [] }, PLATS[r.plat]))) o += `<p class="doute">Tes réglages ont changé : certains plats ne te conviennent plus. ${s.courses ? 'Change-les un par un.' : 'Touche « Tout reproposer ».'}</p>`;
+  const four = M.fournees(s, f.appareils, f.appetit);
+  if (four.length) o += `<h2 style="margin-top:22px">${four.length > 1 ? `Tu cuisines ${four.length} fois` : 'Tu cuisines une fois'}</h2>${four.map(x => `<button class="lot" data-a="fournee" data-v="${x.c}"><span class="rang"><b>${s.jours[x.c].date === auj ? 'Aujourd’hui' : maj1(dateCourte(s.jours[x.c].date))}</b><span>environ ${duree(x.min)}</span></span><ul>${x.prep.map(k => `<li><b>${k.portions} portion${k.portions > 1 ? 's' : ''}</b> ${h(k.nom)}</li>`).join('')}</ul><span class="lien">Quantités et étapes</span></button>`).join('')}<h2 style="margin-top:28px">Tes repas</h2>`;
   s.jours.forEach((j, d) => {
     const ici = s.repas.flatMap(r => r.slots.map(x => ({ r, x }))).filter(y => y.x.d === d).sort((a, b) => M.MOMENTS.indexOf(a.x.t) - M.MOMENTS.indexOf(b.x.t));
-    if (!ici.length) return;
+    const pr = Object.entries(j.pret || {}).filter(([t]) => j[t] === 'pret');
+    if (!ici.length && !pr.length) return;
     o += `<h3 class="jt ${j.date === auj ? 'auj' : ''}">${j.date === auj ? 'Aujourd’hui, ' + nomJour(j.date) : maj1(dateCourte(j.date))}${j.n > 1 ? ` · ${pers(j.n)}` : ''}</h3>`;
+    for (const [t, n] of pr) o += `<p style="padding:12px 0;border-bottom:1px solid var(--ligne)"><span class="aide">${TM[t]}, déjà cuisiné</span><br>${h(n)}</p>`;
     for (const { r, x } of ici) {
       if (!r.plat) { o += `<p class="aide" style="padding:12px 0">${TM[x.t]} : aucun plat possible</p>`; continue; }
       const p = PLATS[r.plat], n = M.nutrition(c, p, f.appetit), cu = cuisson(p, f.appareils), second = r.slots.indexOf(x) > 0, seul = r.emporter && r.slots.length === 1 && x.t !== 'soir';
-      const note = second ? 'Déjà cuisiné la veille, à emporter' : seul ? 'À préparer la veille' : r.slots.length > 1 ? 'Cuisine aussi le repas de demain midi' : '', dg = co?.decongeler[r.id];
-      o += `<button class="repas ${r.saute ? 'saute' : ''}" data-a="voir" data-v="${r.id}">${assiette(p)}<span><span class="m">${TM[x.t]}${second ? '' : ` · ${cu?.min ?? '?'} min`} · ${n.prot} g prot. · ${eur(n.cout)}/pers.${r.verrou ? ' · gardé' : ''}</span><h3>${h(p.nom)}</h3>${note ? `<span class="note">${note}</span>` : ''}${M.convient({ ...f, bannis: [] }, p) ? '' : '<span class="note" style="display:block">Ne convient plus à tes réglages</span>'}${dg && !second ? `<span class="note" style="display:block">Sors du congélateur la veille : ${h(dg.map(i => M.produit(c, i).nom.toLowerCase()).join(', '))}</span>` : ''}</span></button>`;
+      const note = second ? 'Déjà cuisiné la veille, à emporter' : seul ? 'À préparer la veille' : r.slots.length > 1 ? 'Cuisine aussi le repas de demain midi' : '', lot = M.enLot(r), pretAvant = lot && r.c < x.d, dg = !lot && co?.decongeler[r.id], noteLot = !lot ? '' : M.aCongeler(r) ? 'Portion au congélateur : sors-la la veille' : pretAvant ? `Déjà cuisiné ${nomJour(s.jours[r.c].date)}, à réchauffer` : '';
+      o += `<button class="repas ${r.saute ? 'saute' : ''}" data-a="voir" data-v="${r.id}">${assiette(p)}<span><span class="m">${TM[x.t]}${second ? '' : lot ? ` · ${minute(p, f)} min` : ` · ${cu?.min ?? '?'} min`} · ${n.prot} g prot. · ${eur(n.cout)}/pers.${r.verrou ? ' · gardé' : ''}</span><h3>${h(p.nom)}</h3>${note && !lot ? `<span class="note">${note}</span>` : ''}${noteLot ? `<span class="note pret">${noteLot}</span>` : ''}${M.convient({ ...f, bannis: [] }, p) ? '' : '<span class="note" style="display:block">Ne convient plus à tes réglages</span>'}${dg && !second ? `<span class="note" style="display:block">Sors du congélateur la veille : ${h(dg.map(i => M.produit(c, i).nom.toLowerCase()).join(', '))}</span>` : ''}</span></button>`;
     }
   });
   o += `<div class="pile" style="padding:20px 0">${s.courses ? '<button class="b plein" data-a="suivante">Préparer les prochaines courses</button>' : '<button class="b plein" data-a="onglet" data-v="courses">Voir la liste de courses</button>'}</div></section>`;
   return o;
+}
+const duree = m => m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ' ' + String(m % 60).padStart(2, '0') : ''}`;
+/** Temps au moment du repas quand le reste est déjà cuisiné. */
+const minute = (p, f) => Math.max(4, ...p.comp.filter(c => c.minute).map(c => Math.min(...c.modes.filter(m => m[0] === '-' || f.appareils.includes(m[0])).map(m => m[1]))).filter(Number.isFinite));
+function fournee(c) {
+  const f = F(), s = f.sem, x = M.fournees(s, f.appareils, f.appetit).find(y => y.c === +c), cx = ctx(), co = s.courses && M.conseils(cx, s, f.stock, f.appetit);
+  const gel = co ? [...new Set(x.repas.flatMap(r => co.decongeler[r.id] || []))] : [], der = s.jours[Math.min(s.jours.length - 1, x.c + M.FRIGO)].date;
+  feuille(`${titreF(`Cuisine de ${nomJour(s.jours[x.c].date)}`)}<p class="aide">Environ ${duree(x.min)}, en menant les cuissons de front. Cuis en plusieurs fois si la poêle ou l’air fryer est plein.</p>
+  ${gel.length ? `<p class="doute" style="margin-top:10px">La veille, sors du congélateur : ${h(gel.map(i => M.produit(cx, i).nom.toLowerCase()).join(', '))}.</p>` : ''}
+  ${x.prep.map(k => `<h3>${maj1(h(k.nom))}, ${k.portions} portion${k.portions > 1 ? 's' : ''}</h3><ul class="ing">${Object.entries(k.q).map(([i, q]) => `<li><span>${h(M.produit(cx, i).nom)}</span><b>${qte(ING[i], q)}</b></li>`).join('')}</ul><ol style="margin-top:8px">${k.etapes.map(e => `<li>${h(e)}</li>`).join('')}</ol>${k.id.startsWith('f:') || k.id.startsWith('l:') ? '' : `<button class="lien" data-a="lot" data-v="${x.c}" data-b="${k.id.replace('b:', '')}">Changer cette préparation</button>`}`).join('')}
+  <h3>Répartis en portions</h3><ul style="margin:0;padding-left:20px"><li><b>${x.frigo} au frigo</b>, à manger au plus tard ${nomJour(der)}.</li>${x.congel ? `<li><b>${x.congel} au congélateur</b>, à sortir la veille au frigo.</li>` : ''}<li>Mets-les au froid dans les 2 heures après la cuisson.</li><li>Réchauffe-les bien chaudes, une seule fois.</li></ul>
+  <h3>Assiettes prévues</h3><ul class="ing">${x.repas.map(r => `<li><span>${maj1(nomJour(s.jours[r.slots[0].d].date))} ${r.slots[0].t}</span><span style="text-align:right">${h(PLATS[r.plat].nom)}</span></li>`).join('')}</ul>`);
+}
+function changerLot(c, base) {
+  const f = F(), l = M.remplacantsLot(ctx(), f, f.sem, f.stock, +c, base);
+  ui.lot = l;
+  feuille(`${titreF('Changer cette préparation')}<p class="aide">Elle sera remplacée dans tous les repas de la cuisine de ${nomJour(f.sem.jours[c].date)}. Le prix indiqué est l’effet sur les courses.</p>${l.map((x, k) => { const p = PLATS[x.id]; return `<button class="repas" data-a="lotOk" data-v="${k}">${assiette(p)}<span><span class="m">${M.nutrition(ctx(), p, f.appetit).prot} g prot. · ${x.ecart > 0.004 ? '+' + eur(x.ecart) : x.ecart < -0.004 ? '−' + eur(-x.ecart) : 'même prix'}</span><h3>${h(p.titre)}</h3></span></button>`; }).join('') || '<p style="padding:20px 0">Aucune autre préparation possible avec tes réglages.</p>'}`);
 }
 function vueAccueil() {
   return `<header class="tete"><h1>Des menus simples, protéinés, dans ton budget</h1><p>Règle ton foyer une fois. Tout reste modifiable ensuite.</p></header>${formProfil()}<section><button class="b plein" data-a="pret">Continuer</button>${Object.keys(E.foyers).length > 1 ? '<button class="b clair plein" style="margin-top:10px" data-a="supprOk">Annuler ce foyer</button>' : ''}</section>`;
@@ -115,11 +156,11 @@ const titreF = t => `<div class="rang"><h2>${t}</h2><button class="x" data-a="fe
 function voir(idR, idP) {
   const f = F(), c = ctx(), r = idR && f.sem?.repas.find(x => x.id === idR), p = PLATS[r ? r.plat : idP], n = M.nutrition(c, p, f.appetit), cu = cuisson(p, f.appareils);
   const np = r ? M.portions(r, f.sem.jours) : 1, q = (i, v) => v * np * (ING[i].u === 'u' ? 1 : f.appetit);
-  feuille(`${titreF(h(p.nom))}${assiette(p)}<div class="trois"><div><b>${n.prot} g</b><span>protéines</span></div><div><b>${n.kcal}</b><span>kcal</span></div><div><b>${eur(n.cout)}</b><span>par pers.</span></div></div>
+  feuille(`${titreF(h(p.nom))}${assiette(p)}${r && M.enLot(r) && r.c < r.slots[0].d ? `<p style="text-align:center;margin-bottom:12px"><b>${M.aCongeler(r) ? 'Sors la portion du congélateur la veille' : `Déjà cuisiné ${nomJour(f.sem.jours[r.c].date)}`}, réchauffe bien.</b>${p.comp.some(k => k.minute) ? ` À préparer au moment : ${h(p.comp.filter(k => k.minute).map(k => k.nom).join(' et '))}.` : ''}</p>` : ''}<div class="trois"><div><b>${n.prot} g</b><span>protéines</span></div><div><b>${n.kcal}</b><span>kcal</span></div><div><b>${eur(n.cout)}</b><span>par pers.</span></div></div>
   <h3>Pour ${np} portion${np > 1 ? 's' : ''}</h3><ul class="ing">${Object.entries(p.ing).map(([i, v]) => `<li><span>${h(M.produit(c, i).nom)}</span><b>${qte(ING[i], q(i, v))}</b></li>`).join('')}</ul>
   <h3>${cu ? `Préparation, ${cu.min} min environ` : 'Impossible avec tes appareils'}</h3>${cu ? `<ol>${cu.etapes.map(e => `<li>${h(e)}</li>`).join('')}</ol>` : ''}
   ${p.allergenes.length ? `<p class="aide" style="margin-top:14px">Contient ou peut contenir : ${p.allergenes.map(a => ALLERGENES[a].toLowerCase()).join(', ')}. Vérifie toujours l’étiquette.</p>` : ''}
-  <div class="pile" style="margin-top:20px">${r ? `<button class="b plein" data-a="remplacer" data-v="${r.id}">Changer ce plat</button><div class="deux"><button class="b clair" data-a="verrou" data-v="${r.id}">${r.verrou ? 'Ne plus garder' : 'Garder ce plat'}</button>${f.sem.courses ? `<button class="b clair" data-a="saute" data-v="${r.id}">${r.saute ? 'Mangé finalement' : 'Pas mangé'}</button>` : `<button class="b clair" data-a="bannir" data-v="${p.base}" data-r="${r.id}">Plus jamais</button>`}</div>` : ''}
+  <div class="pile" style="margin-top:20px">${r ? `<button class="b plein" data-a="remplacer" data-v="${r.id}">Changer ce repas</button>${M.enLot(r) ? `<button class="b clair plein" data-a="lot" data-v="${r.c}" data-b="${p.base}">Changer la préparation pour tous ses repas</button>` : ''}<div class="deux"><button class="b clair" data-a="verrou" data-v="${r.id}">${r.verrou ? 'Ne plus garder' : 'Garder ce plat'}</button>${f.sem.courses ? `<button class="b clair" data-a="saute" data-v="${r.id}">${r.saute ? 'Mangé finalement' : 'Pas mangé'}</button>` : `<button class="b clair" data-a="aimePas" data-v="${p.base}" data-r="${r.id}">Je n’aime pas</button>`}</div>` : ''}
   <button class="b ${f.favoris.includes(p.base) ? 'jaune' : 'clair'} plein" data-a="favori" data-v="${p.base}" data-r="${r ? r.id : ''}" data-p="${p.id}">${f.favoris.includes(p.base) ? 'Dans tes préférés' : 'Ajouter à mes préférés'}</button></div>`);
 }
 function remplacer(id) {
@@ -232,9 +273,9 @@ function formProfil() {
   <section><h2>Tes appareils</h2>${puces('appareil', APPAREILS, f.appareils)}</section>
   <section><h2>Allergènes à exclure</h2>${puces('allergene', ALLERGENES, f.allergenes, 'non')}<p class="aide" style="margin-top:8px">Les recettes sont filtrées d’après la composition habituelle des produits. En cas d’allergie, l’étiquette fait foi.</p></section>
   <section><h2>Ce que tu aimes le plus</h2>${puces('aime', PROTEINES, f.aimes)}</section>
-  <section><h2>Ce que tu ne manges pas</h2>${puces('exclu', PROTEINES, f.exclus, 'non')}<label class="ch">Retirer un aliment précis<select id="exc" data-c="exclure"><option value="">Choisir…</option>${Object.values(ING).filter(x => !f.exclus.includes(x.id)).sort((a, b) => a.nom.localeCompare(b.nom)).map(x => `<option value="${x.id}">${h(x.nom)}</option>`).join('')}</select></label>${puces('exclu', Object.fromEntries(f.exclus.filter(i => ING[i] && !PROTEINES[i]).map(i => [i, ING[i].nom])), f.exclus, 'non')}
+  <section><h2>Ce que tu ne manges pas</h2>${puces('exclu', EXCLUS, f.exclus, 'non')}<label class="ch">Retirer un aliment précis<select id="exc" data-c="exclure"><option value="">Choisir…</option>${Object.values(ING).filter(x => !f.exclus.includes(x.id)).sort((a, b) => a.nom.localeCompare(b.nom)).map(x => `<option value="${x.id}">${h(x.nom)}</option>`).join('')}</select></label>${puces('exclu', Object.fromEntries(f.exclus.filter(i => ING[i] && !EXCLUS[i]).map(i => [i, ING[i].nom])), f.exclus, 'non')}
   <label class="rang" style="margin-top:14px;justify-content:flex-start"><input class="coche" type="checkbox" data-c="vege" ${f.vege ? 'checked' : ''}> Végétarien</label></section>
-  <section><h2>Organisation</h2><label class="rang" style="margin-top:12px;justify-content:flex-start;flex-wrap:nowrap"><input class="coche" style="flex:none" type="checkbox" data-c="double" ${f.double ? 'checked' : ''}><span>Cuisiner le soir en double pour les midis à emporter</span></label><label class="rang" style="margin-top:12px;justify-content:flex-start;flex-wrap:nowrap"><input class="coche" style="flex:none" type="checkbox" data-c="petitdej" ${f.petitdej ? 'checked' : ''}><span>Prévoir aussi les petits-déjeuners</span></label></section>`;
+  <section><h2>Ta façon de cuisiner</h2><div class="puces"><button class="p" data-a="batch" data-v="1" aria-pressed="${batch(f)}">En quantité (batch cooking)</button><button class="p" data-a="batch" data-v="" aria-pressed="${!batch(f)}">Un plat à chaque repas</button></div><p class="aide" style="margin-top:8px">${batch(f) ? 'Peu de préparations, cuisinées en une ou plusieurs fois, réparties en portions et combinées différemment.' : 'Un plat différent à chaque repas.'}</p>${batch(f) ? '' : `<label class="rang" style="margin-top:12px;justify-content:flex-start;flex-wrap:nowrap"><input class="coche" style="flex:none" type="checkbox" data-c="double" ${f.double ? 'checked' : ''}><span>Cuisiner le soir en double pour les midis à emporter</span></label>`}<label class="rang" style="margin-top:12px;justify-content:flex-start;flex-wrap:nowrap"><input class="coche" style="flex:none" type="checkbox" data-c="petitdej" ${f.petitdej ? 'checked' : ''}><span>Prévoir aussi les petits-déjeuners</span></label></section>`;
 }
 function vueProfil() {
   const f = F(), ids = Object.keys(E.foyers);
@@ -258,6 +299,7 @@ function dessine() {
   scrollTo(0, y);
 }
 const bascule = (l, v) => { const i = l.indexOf(v); i < 0 ? l.push(v) : l.splice(i, 1); };
+const habit = (j, t, f) => j[t] === 'pret' ? f.habitudes[M.jourSemaine(j.date)][t] : j[t];
 const repasDe = id => F().sem.repas.find(r => r.id === id);
 function composer(base, graine) {
   const f = F();
@@ -288,7 +330,7 @@ const ACTIONS = {
   debut: d => { nouvellePrep(d.v); sauve(); }, fin: d => { nouvellePrep(F().prep.debut, d.v); sauve(); },
   jourCourses: d => { const f = F(); f.jourCourses = +d.v; if (f.prep) nouvellePrep(f.sem ? f.prep.debut : M.prochainJour(M.aujourdhui(), +d.v)); sauve(); },
   pers: d => { const j = F().prep.jours[+d.v]; j.n = Math.max(0, Math.min(12, j.n + +d.n)); sauve(); },
-  etat: d => { const j = F().prep.jours[+d.v], o = ['maison', 'emporter', 'absent']; j[d.t] = o[(o.indexOf(j[d.t]) + 1) % 3]; if (d.t !== 'midi' && j[d.t] === 'emporter') j[d.t] = 'absent'; sauve(); },
+  etat: d => { const j = F().prep.jours[+d.v], o = ['maison', 'emporter', 'absent'], av = j[d.t]; j[d.t] = o[(o.indexOf(j[d.t]) + 1) % 3]; if (d.t !== 'midi' && j[d.t] === 'emporter') j[d.t] = 'absent'; if (av !== 'pret' && j.pret?.[d.t] && av === 'absent') j[d.t] = 'pret'; sauve(); },
   proposer: () => {
     const f = F(), p = f.prep;
     f.budget = p.budget;
@@ -298,11 +340,17 @@ const ACTIONS = {
       f.recents = [...new Set(s.repas.filter(r => r.plat).map(r => PLATS[r.plat].base))];
       f.historique = [{ debut: s.debut, budget: s.budget, total: s.courses.total, paye: s.courses.paye }, ...f.historique].slice(0, 30);
     }
-    for (const j of p.jours) f.habitudes[M.jourSemaine(j.date)] = { matin: f.petitdej ? j.matin : 'maison', midi: j.midi, soir: j.soir, ...(j.n !== f.personnes && { n: j.n }) };
-    composer({ debut: p.debut, budget: p.budget, jours: p.jours, repas: M.creerRepas(p.jours, f.double), manque: {}, coche: {} });
+    for (const j of p.jours) f.habitudes[M.jourSemaine(j.date)] = { matin: f.petitdej ? j.matin : 'maison', midi: habit(j, 'midi', f), soir: habit(j, 'soir', f), ...(j.n !== f.personnes && { n: j.n }) };
+    if (batch(f) && p.touche) f.joursCuisine = p.cuisine.map(M.jourSemaine);
+    composer(construire(p));
   },
-  annulePrep: () => { F().prep = null; sauve(); }, encore: () => composer(F().sem),
-  modifier: () => { const f = F(); f.prep = { debut: f.sem.debut, budget: f.sem.budget, jours: structuredClone(f.sem.jours) }; sauve(); scrollTo(0, 0); },
+  annulePrep: () => { F().prep = null; sauve(); }, encore: () => { const s = F().sem; composer(construire(s, s.repas)); },
+  cuisine: d => { const p = F().prep; p.cuisine ||= []; bascule(p.cuisine, d.v); if (!p.cuisine.length) { p.cuisine = [d.v]; toast('Garde au moins un jour de cuisine.'); } p.cuisine.sort(); p.touche = true; sauve(); },
+  batch: d => { F().batch = !!d.v; sauve(); }, fournee: d => fournee(d.v), lot: d => changerLot(d.v, d.b),
+  lotOk: d => { const x = ui.lot[+d.v]; F().sem.repas.forEach((r, i) => { if (r.plat !== x.choix[i]) { r.plat = x.choix[i]; r.verrou = true; } }); ferme(); sauve(); toast('Préparation changée, liste mise à jour.'); },
+  aimePas: d => { const p = PLATS[repasDe(d.r).plat]; feuille(`${titreF('Qu’est-ce que tu n’aimes pas ?')}<p class="aide">Je ne le proposerai plus. Tu peux revenir en arrière dans Profil.</p><div class="puces">${Object.keys(p.ing).filter(i => ING[i].cons !== 'B').map(i => `<button class="p" data-a="sansIng" data-v="${i.startsWith('tofu') ? 'tofu' : i}">${h(i.startsWith('tofu') ? 'Tofu' : M.produit(ctx(), i).nom)}</button>`).join('')}</div><button class="b clair plein" style="margin-top:18px" data-a="bannir" data-v="${d.v}" data-r="${d.r}">Seulement ce plat</button>`); },
+  sansIng: d => { const f = F(); if (!f.exclus.includes(d.v)) f.exclus.push(d.v); ferme(); sauve(); toast('Noté. Touche « Tout reproposer » pour de nouveaux menus.'); },
+  modifier: () => { const f = F(); f.prep = { debut: f.sem.debut, budget: f.sem.budget, jours: structuredClone(f.sem.jours), cuisine: f.sem.cuisine || M.joursCuisineAuto(f.sem.jours.length).map(d => f.sem.jours[d].date) }; sauve(); scrollTo(0, 0); },
   voir: d => voir(d.v), voirPlat: d => voir(null, d.v), recette: d => recette(d.v), remplacer: d => remplacer(d.v),
   choisir: d => { Object.assign(repasDe(d.v), { plat: d.p, verrou: true }); ferme(); sauve(); toast('Plat changé, liste mise à jour.'); },
   verrou: d => { const r = repasDe(d.v); r.verrou = !r.verrou; sauve(); voir(d.v); }, saute: d => { const r = repasDe(d.v); r.saute = !r.saute; ferme(); sauve(); },
